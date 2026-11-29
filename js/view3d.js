@@ -72,7 +72,7 @@
       const free = !!d.freeSpace;
       let minZ = Infinity; wires.forEach(w => { minZ = Math.min(minZ, w.p1[2], w.p2[2]); });
       if (free) { maxE = 0; wires.forEach(w => [w.p1, w.p2].forEach(p => { maxE = Math.max(maxE, Math.hypot(p[0] - cx, p[1] - cy, p[2] - cz)); })); }
-      const R = free ? Math.max(0.6, maxE * 1.6) : Math.max(10, maxE * 1.15);
+      const R = free ? Math.max(0.6, maxE * 1.6) : Math.max(4, maxE * 1.3);
       const origin = [cx, cy, free ? cz : Math.max(cz, 0.5)];
 
       if (free) {

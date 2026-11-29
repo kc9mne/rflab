@@ -62,7 +62,9 @@
   function layer(pt, hourUTC, month, ssn) {
     const cz = cosZenith(pt, hourUTC, month);
     const day = Math.pow(Math.max(0, (cz + 0.12) / 1.12), 0.5);
-    const foDay = 5 + 0.045 * ssn, foNight = 2.6 + 0.022 * ssn;
+    // daytime F2 runs higher in local winter at mid-latitudes (the "winter anomaly")
+    const winter = Math.cos(2 * Math.PI * (month - 1) / 12) * Math.sign(pt.lat) * Math.min(1, Math.abs(pt.lat) / 30);
+    const foDay = (6 + 0.05 * ssn) * (1 + 0.15 * winter), foNight = 2.6 + 0.022 * ssn;
     // higher latitudes run a little lower
     const latF = 1 - 0.15 * Math.max(0, (Math.abs(pt.lat) - 40) / 30);
     return { foF2: (foNight + (foDay - foNight) * day) * latF, h: 300 + 60 * (1 - day), cz };

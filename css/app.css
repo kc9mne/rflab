@@ -79,8 +79,9 @@ button, select, input { font: inherit; color: inherit; }
 .cond select { background: var(--panel); border: 1px solid var(--line); border-radius: 6px; padding: 5px 8px; max-width: 13.5em; }
 #hour { width: 140px; accent-color: var(--accent); }
 #hourOut { min-width: 4.2em; }
-.seg { display: inline-flex; border: 1px solid var(--line); border-radius: 7px; overflow: hidden; background: var(--panel); }
-.seg button { border: 0; background: none; padding: 6px 14px; cursor: pointer; font-family: var(--font-display); font-weight: 600; }
+.seg { display: inline-flex; flex-wrap: wrap; max-width: 100%; border: 1px solid var(--line); border-radius: 7px; overflow: hidden; background: var(--panel); }
+.seg button { flex: 1 0 auto; }
+.seg button { border: 0; background: none; padding: 6px 12px; cursor: pointer; font-family: var(--font-display); font-weight: 600; }
 .seg button + button { border-left: 1px solid var(--line); }
 .seg button[aria-checked="true"] { background: var(--accent); color: var(--accent-ink); }
 .seg button:disabled { color: var(--ink-3); cursor: not-allowed; }
@@ -211,3 +212,5 @@ button, select, input { font: inherit; color: inherit; }
 .plot .ray { stroke: var(--accent); stroke-width: 2; fill: none; }
 .plot .block { stroke: var(--poor); stroke-width: 3; stroke-linecap: round; fill: none; }
 .plot .mast { stroke: var(--ink); stroke-width: 2; }
+.credit { border-left: 3px solid var(--accent); padding-left: 8px; }
+.credit a { color: var(--accent); }

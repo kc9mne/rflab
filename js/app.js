@@ -10,7 +10,7 @@
   const KM_MI = 0.621371;
   const mi = km => { const m = km * KM_MI; return m < 10 ? m.toFixed(1) : m.toFixed(0); };
 
-  const ant = (type, o = {}) => ({ type, height: 35, endHeight: 35, dir: 90, cutFor: 'auto', radials: 16, gpRadials: 4, elements: 3, sections: 2, pol: 'h', ...o });
+  const ant = (type, o = {}) => ({ type, height: 35, endHeight: 35, dir: 90, cutFor: 'auto', radials: 16, gpRadials: 4, elements: 3, sections: 2, pol: 'h', span: 90, ...o });
   const sysOf = (antenna, coax, coaxFt, match, power) => ({ antenna, coax, coaxFt, match, power });
   const stn = (id, name, grid, radio, noise, hf, vu, o = {}) => ({ id, name, grid, radio, ground: 'average', noise, elevFt: 650, elevAuto: true, hf, vu, ...o });
   const vuDefault = () => sysOf(ant('collinear', { height: 30, sections: 2 }), 'lmr400', 50, 'ideal', 50);
@@ -28,6 +28,7 @@
         stn('r3', 'East coast', 'FN20', 'ft891', 'residential', sysOf(ant('doublet', { height: 40, endHeight: 30, dir: 0, cutFor: '40m' }), 'ladder', 80, 'none', 100), vuDefault()),
         stn('r4', 'Colorado contester', 'DM79', 'flex8400', 'quiet', sysOf(ant('yagi', { height: 55, dir: 75, elements: 3 }), 'lmr600', 120, 'hairpin', 100), vuDefault(), { ground: 'poor' }),
         stn('r5', 'London', 'IO91', 'ic7300', 'city', sysOf(ant('dipole', { height: 30, endHeight: 20, dir: 0 }), 'lmr400', 50, 'choke', 100), vuDefault()),
+        stn('r6', 'Park activator (PERformer)', 'FM18', 'g90', 'quiet', sysOf(ant('performer', { span: 90, dir: 285 }), 'rg8x', 25, 'choke', 20), vuDefault(), { ground: 'good' }),
         stn('v1', 'Handheld across town', 'EN50nm', 'uv5r', 'residential', hfDefault(), sysOf(ant('duck', { height: 5 }), 'rg58', 0, 'none', 4)),
         stn('v2', 'Mobile up the highway', 'EN50mt', 'ic2730a', 'rural', hfDefault(), sysOf(ant('mobile'), 'rg58', 15, 'none', 50)),
         stn('v3', 'Club station', 'EN50bk', 'ic9700', 'rural', hfDefault(), sysOf(ant('yagi', { height: 50, dir: 85, elements: 5, pol: 'h' }), 'lmr400', 100, 'hairpin', 100)),
@@ -149,6 +150,7 @@
     if (T.params.includes('height')) antFields += range('a-height', hl.height || (ty === 'yagi' ? 'Boom height' : ty === 'gp' ? 'Base height' : 'Center height'), p.height, ty === 'duck' ? 2 : 3, ty === 'duck' ? 30 : 150, 1, 'ft');
     if (T.params.includes('endHeight')) antFields += range('a-endHeight', hl.endHeight || 'Wire end height', p.endHeight, 3, 150, 1, 'ft');
     if (T.params.includes('dir')) antFields += range('a-dir', T.dirLabel || (ty === 'efhw' ? 'Wire runs toward' : (ty === 'hloop' || ty === 'delta') ? 'Orientation' : 'Wire runs'), p.dir, 0, 359, 1, '°', v => `${v}° ${compass(v)}`);
+    if (T.params.includes('span')) antFields += `<label class="field"><span>Radial span</span><select id="a-span">${opt(90, '90° apart (directional)', p.span || 90)}${opt(180, '180° apart (omni)', p.span || 90)}</select></label>`;
     if (T.params.includes('elements')) antFields += `<label class="field"><span>Elements</span><select id="a-elements">${[2, 3, 4, 5].map(n => opt(n, n + ' elements', p.elements)).join('')}</select></label>`;
     if (T.params.includes('pol') && g === 'vu') antFields += `<label class="field"><span>Polarization</span><select id="a-pol">${opt('h', 'Horizontal (SSB, CW)', p.pol)}${opt('v', 'Vertical (FM)', p.pol)}</select></label>`;
     if (T.params.includes('sections')) antFields += `<label class="field"><span>Stacked sections</span><select id="a-sections">${[2, 3, 4].map(n => opt(n, n + ' × λ/2', p.sections)).join('')}</select></label>`;
@@ -160,7 +162,11 @@
       const others = stations().filter(o => o.id !== st.id);
       aim = `<div class="field wide"><span>Aim at</span><div class="aim">${others.map(o => `<button type="button" data-aim="${o.id}">${esc(o.name)}</button>`).join('')}</div></div>`;
     }
-    const typeOpts = Object.entries(A.TYPES).filter(([, t]) => t.groups.includes(g)).map(([k, t]) => opt(k, t.name, ty)).join('');
+    const avail = Object.entries(A.TYPES).filter(([, t]) => t.groups.includes(g));
+    const fams = [...new Set(avail.map(([, t]) => t.family || 'Standard antennas'))];
+    const typeOpts = fams.map(f => `<optgroup label="${esc(f)}">${avail.filter(([, t]) => (t.family || 'Standard antennas') === f).map(([k, t]) => opt(k, t.name, ty)).join('')}</optgroup>`).join('');
+    const cr = T.credit;
+    const credit = cr ? `<p class="hint credit">Design by ${esc(cr.by)}. Free plans and build details at <a href="${cr.site}" target="_blank" rel="noopener">kj6er.net</a> (<a href="${cr.plan}" target="_blank" rel="noopener">${esc(T.name.split(' ')[0])} plan PDF</a>). RFLab models it from the published dimensions.</p>` : '';
 
     $('#stationForm').innerHTML = `
       <div class="fgroup">
@@ -195,6 +201,7 @@
         <div class="fgroup-title">${g === 'vu' ? 'VHF/UHF' : 'HF'} antenna</div>
         <label class="field"><span>Type</span><select id="a-type">${typeOpts}</select></label>
         <p class="hint">${esc(T.hint)}</p>
+        ${credit}
         <div class="frow">${antFields}</div>
         ${aim}
         <div class="frow">
@@ -470,6 +477,8 @@
         'Repeaters, ducting and sporadic-E are not modeled yet.']
       : ['Ground wave is not modeled yet, so short contacts (under about 50 miles) read low.',
         'End-fed half-waves read a higher SWR here than most real ones, because the model has no transformer or coax losses at the feed to soften the impedance peak.'];
+    if (!last.vu && stations().some(st => A.TYPES[st.hf.antenna.type].credit))
+      notes.push('KJ6ER designs: compared with KJ6ER\u2019s own 4NEC2 models, RFLab matches the takeoff angle and front-to-back closely but reads about 1 dB more gain, because its solver treats the ground right under the antenna as a perfect conductor. Radials only a few feet up feel real ground loss that this misses.');
     notes.push('Commercial antennas are represented by the generic design they are built on.');
     $('#caveats').textContent = notes.join(' ');
   }

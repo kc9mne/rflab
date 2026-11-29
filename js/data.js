@@ -7,10 +7,15 @@
 
   const BANDS = {
     '40m':  { id: '40m',  label: '40 m',  f: 7.15,   group: 'hf' },
+    '30m':  { id: '30m',  label: '30 m',  f: 10.125, group: 'hf' },
     '20m':  { id: '20m',  label: '20 m',  f: 14.175, group: 'hf' },
+    '17m':  { id: '17m',  label: '17 m',  f: 18.118, group: 'hf' },
+    '15m':  { id: '15m',  label: '15 m',  f: 21.225, group: 'hf' },
+    '12m':  { id: '12m',  label: '12 m',  f: 24.94,  group: 'hf' },
+    '10m':  { id: '10m',  label: '10 m',  f: 28.4,   group: 'hf' },
     '2m':   { id: '2m',   label: '2 m',   f: 146,    group: 'vu' },
     '70cm': { id: '70cm', label: '70 cm', f: 440,    group: 'vu' }
-    // next: '80m', '33cm' (Meshtastic 915 MHz)
+    // next: '80m', '6m' (needs sporadic-E), '33cm' (Meshtastic 915 MHz)
   };
 
   const GROUNDS = {
@@ -65,6 +70,11 @@
     uv5r:    { name: 'Baofeng UV-5R',     power: { '2m': 4, '70cm': 4 }, atu: 0, nf: 10 },
     at878:   { name: 'AnyTone AT-D878UV Plus', power: { '2m': 7, '70cm': 6 }, atu: 0, nf: 9 }
   };
+
+  // every HF rig here covers 40 m through 10 m at the power listed for 20 m
+  Object.values(RADIOS).forEach(r => {
+    if (r.power['20m']) ['30m', '17m', '15m', '12m', '10m'].forEach(b => { r.power[b] = r.power['20m']; });
+  });
 
   // ITU-R P.372 man-made noise: Fa = c - d*log10(fMHz)
   const NOISE = {

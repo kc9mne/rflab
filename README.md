@@ -1,6 +1,6 @@
 # RFLab
 
-Build ham radio stations, see their antenna patterns in 3D, and predict coverage between them on 40 m, 20 m, 2 m and 70 cm. Runs in the browser with no install and no build step.
+Build ham radio stations, see their antenna patterns in 3D, and predict coverage between them on 40, 30, 20, 17, 15, 12 and 10 m, 2 m and 70 cm. Runs in the browser with no install and no build step.
 
 ## Run it
 
@@ -17,6 +17,7 @@ Everything it needs (Three.js, coastlines and US state borders included) ships i
 - **Antennas** (`js/nec.js`, `js/antennas.js`): a thin-wire method-of-moments solver (NEC-style EFIE, Galerkin, triangle basis) over real ground. Currents are solved with perfect-ground images; the far field uses Fresnel reflection for the chosen soil (the MININEC approach). Includes copper skin-effect loss. Antennas are auto-trimmed like you would trim them in the yard: dipoles, loops and verticals to resonance, the EFHW for lowest SWR through its 49:1, fan-dipole legs in place.
   HF types: half-wave dipole / inverted-V, fan dipole (40+20), full-wave doublet, EFHW, horizontal loop, delta loop, ground-mounted quarter-wave vertical (radial count sets ground loss), elevated ground plane, 2–5 element Yagi.
   VHF/UHF types: J-pole, stacked collinear (X50/X200 style, several in-phase feeds), elevated ground plane, mobile whip on a car roof, handheld rubber duck, dipole, Yagi (horizontal or vertical). VHF/UHF antennas are solved in free space, since the line-of-sight model brings in the ground.
+- **KJ6ER designs**: Greg Mihran, KJ6ER, publishes free plans for portable antennas at [kj6er.net](https://kj6er.net/). RFLab models them independently from the published dimensions and credits and links the original plans; no text or images from the plans are copied. So far: the PERformer elevated quarter-wave (radials 90° or 180° apart, whip trimmed to resonance the way it is tuned in the field). Compared with KJ6ER's own 4NEC2 models it matches takeoff angle and front-to-back closely and reads about 1 dB more gain, because this solver treats the ground right under the antenna as perfect when solving currents.
 - **Stations** have one radio and two antenna systems (HF and VHF/UHF), each with its own feedline, matching and power.
 - **Feedline and matching** (`js/data.js`, `js/prop.js`): datasheet-fit coax loss for RG, LMR and Heliax lines plus 450 Ω window line, extra loss from SWR, balun/unun loss, built-in or external tuner.
 - **Real terrain** (`js/terrain.js`): ground elevation from the free Terrarium tiles on AWS Open Data (Tilezen/Mapzen, built from SRTM, USGS NED, GMTED and others; about 235 m per sample at zoom 9). Tiles load in the browser as needed and are cached; no API key. If they can't load, the app falls back to a smooth earth. A folder `terrain/{z}/{x}/{y}.png` next to the page is used as a local fallback.
@@ -31,8 +32,9 @@ node tests/ant.test.js     # every antenna type on 40 m and 20 m
 node tests/prop.test.js    # example HF stations through the full chain
 node tests/vhf.test.js     # VHF/UHF antenna types on 2 m and 70 cm
 node tests/los.test.js     # line-of-sight path loss and example VHF stations
+node tests/kj6er.test.js   # PERformer vs. the designer's published 4NEC2 results
 ```
 
 ## Next up
 
-80 m, 33 cm (Meshtastic), repeaters, higher-resolution terrain for short paths, ground wave for short paths, VOACAP-grade propagation, shareable setup links.
+80 m, 6 m with sporadic-E, 33 cm (Meshtastic), the rest of the KJ6ER family, repeaters, higher-resolution terrain for short paths, ground wave for short paths, VOACAP-grade propagation, shareable setup links.

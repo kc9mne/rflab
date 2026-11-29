@@ -243,6 +243,28 @@
         const lam = lamOf(fd), h = p.height * FT, L = lam * 0.245 * s, cp = Math.min(lam * 0.1, h - 0.3);
         return { wires: [{ p1: [0, 0, h - cp], p2: [0, 0, h], radius: 0.02 }, { p1: [0, 0, h], p2: [0, 0, h + L], radius: 0.002 }], feed: { wire: 1, at: 0 } };
       }
+    },
+    // ---- KJ6ER designs (Greg Mihran, KJ6ER; free plans at kj6er.net). Modeled here from the published dimensions. ----
+    performer: {
+      name: 'PERformer elevated quarter-wave',
+      family: 'KJ6ER designs',
+      credit: { by: 'Greg Mihran, KJ6ER', site: 'https://kj6er.net/', plan: 'https://bit.ly/KJ6ERPERformer', year: 2026 },
+      hint: 'Portable λ/4 telescoping whip with its feedpoint 52 in. up and two tuned radials sloping to stakes 36 in. high. Radials 90° apart give some gain toward them; 180° apart is omnidirectional.',
+      params: ['span', 'dir'], groups: ['hf'],
+      dirLabel: 'Radials point toward',
+      match: 'choke', trim: true, pol: 'v',
+      build(p, fd, s) {
+        // radiator and radial lengths (in.) per band from the published plan; whip is then fine-tuned like an analyzer would
+        const IN = 0.0254, T = { 7.15: [401, 396], 10.125: [289, 282], 14.175: [207, 198], 18.118: [165, 149], 21.225: [144, 120], 24.94: [126, 96], 28.4: [113, 80], 51: [64, 43] };
+        const key = Object.keys(T).map(Number).reduce((b, f) => Math.abs(f - fd) < Math.abs(b - fd) ? f : b);
+        let [W, Rl] = T[key];
+        if (Math.abs(key - fd) / fd > 0.05) { W = 207 * 14.175 / fd; Rl = 198 * 14.175 / fd; }
+        const hf = 52 * IN, he = 36 * IN, L = Rl * IN, drop = hf - he, hz = Math.sqrt(L * L - drop * drop);
+        const base = [0, 0, hf], half = (p.span || 90) / 2;
+        const w = [{ p1: base, p2: [0, 0, hf + W * IN * s], radius: 0.005 }];
+        [-half, half].forEach(o => { const u = unit((p.dir || 0) + o); w.push({ p1: base, p2: [u[0] * hz, u[1] * hz, he], radius: 0.0005 }); });
+        return { wires: w, feed: { wire: 0, at: 0 } };
+      }
     }
   };
   Object.values(TYPES).forEach(T => { T.groups = T.groups || ['hf']; });
