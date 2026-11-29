@@ -244,26 +244,48 @@
         return { wires: [{ p1: [0, 0, h - cp], p2: [0, 0, h], radius: 0.02 }, { p1: [0, 0, h], p2: [0, 0, h + L], radius: 0.002 }], feed: { wire: 1, at: 0 } };
       }
     },
+    loaded: {
+      name: 'Coil-loaded short vertical',
+      hint: 'A whip shorter than λ/4 brought to resonance by a loading coil, like a Hamstick, screwdriver or portable coil whip, on raised radials. The coil\u2019s Q sets how much power it turns into heat.',
+      params: ['height', 'whipFt', 'coilPos', 'coilQ', 'gpRadials', 'cutFor'], groups: ['hf'],
+      heightLabels: { height: 'Base height' },
+      match: 'choke', trim: true, pol: 'v',
+      coil(p) { return { Q: p.coilQ || 150 }; },
+      build(p, fd, s) {
+        const lam = lamOf(fd), hb = p.height * FT, Lw = (p.whipFt || 7) * FT, n = p.gpRadials || 4, cb = 0.1, Lr = lam * 0.25;
+        const ang = Math.min(30 * Math.PI / 180, Math.asin(Math.min(1, Math.max(0, (hb - 0.3) / Lr))));
+        const base = [0, 0, hb], top = hb + cb + Lw, mid = hb + cb + Lw / 2;
+        const center = p.coilPos === 'center';
+        const w = [{ p1: base, p2: [0, 0, hb + cb], radius: 0.012 }];
+        if (center) { w.push({ p1: [0, 0, hb + cb], p2: [0, 0, mid], radius: 0.006 }, { p1: [0, 0, mid], p2: [0, 0, top], radius: 0.004 }); }
+        else w.push({ p1: [0, 0, hb + cb], p2: [0, 0, top], radius: 0.004 });
+        for (let i = 0; i < n; i++) {
+          const a = i * 2 * Math.PI / n;
+          w.push({ p1: base, p2: [Math.sin(a) * Lr * Math.cos(ang), Math.cos(a) * Lr * Math.cos(ang), hb - Lr * Math.sin(ang)], radius: WIRE });
+        }
+        return { wires: w, feed: { wire: 0, at: 0 }, loads: [{ wire: center ? 2 : 1, at: 0, L: s, Q: p.coilQ || 150, name: center ? 'Center loading coil' : 'Base loading coil' }] };
+      }
+    },
     // ---- KJ6ER designs (Greg Mihran, KJ6ER; free plans at kj6er.net). Modeled here from the published dimensions. ----
     performer: {
       name: 'PERformer elevated quarter-wave',
       family: 'KJ6ER designs',
       credit: { by: 'Greg Mihran, KJ6ER', site: 'https://kj6er.net/', plan: 'https://bit.ly/KJ6ERPERformer', year: 2026 },
       hint: 'Portable λ/4 telescoping whip with its feedpoint 52 in. up and two tuned radials sloping to stakes 36 in. high. Radials 90° apart give some gain toward them; 180° apart is omnidirectional.',
-      params: ['span', 'dir'], groups: ['hf'],
+      params: ['span', 'dir', 'whip'], groups: ['hf'],
       dirLabel: 'Radials point toward',
       match: 'choke', trim: true, pol: 'v',
+      // with a whip shorter than the plan's radiator (40 m on a 17 ft whip, say), a base coil makes up the rest
+      coil(p, fd) { const W = performerDims(fd)[0]; const max = { '17': 204.5, '25': 297.75 }[p.whip]; return max && W > max ? { Q: 150 } : null; },
       build(p, fd, s) {
         // radiator and radial lengths (in.) per band from the published plan; whip is then fine-tuned like an analyzer would
-        const IN = 0.0254, T = { 7.15: [401, 396], 10.125: [289, 282], 14.175: [207, 198], 18.118: [165, 149], 21.225: [144, 120], 24.94: [126, 96], 28.4: [113, 80], 51: [64, 43] };
-        const key = Object.keys(T).map(Number).reduce((b, f) => Math.abs(f - fd) < Math.abs(b - fd) ? f : b);
-        let [W, Rl] = T[key];
-        if (Math.abs(key - fd) / fd > 0.05) { W = 207 * 14.175 / fd; Rl = 198 * 14.175 / fd; }
+        const IN = 0.0254, [W, Rl] = performerDims(fd), coil = this.coil(p, fd);
         const hf = 52 * IN, he = 36 * IN, L = Rl * IN, drop = hf - he, hz = Math.sqrt(L * L - drop * drop);
-        const base = [0, 0, hf], half = (p.span || 90) / 2;
-        const w = [{ p1: base, p2: [0, 0, hf + W * IN * s], radius: 0.005 }];
+        const base = [0, 0, hf], half = (p.span || 90) / 2, cb = 0.1;   // 10 cm for the coil body / mount
+        const whip = coil ? { '17': 204.5, '25': 297.75 }[p.whip] * IN - cb : W * IN * s - cb;
+        const w = [{ p1: base, p2: [0, 0, hf + cb], radius: 0.012 }, { p1: [0, 0, hf + cb], p2: [0, 0, hf + cb + whip], radius: 0.005 }];
         [-half, half].forEach(o => { const u = unit((p.dir || 0) + o); w.push({ p1: base, p2: [u[0] * hz, u[1] * hz, he], radius: 0.0005 }); });
-        return { wires: w, feed: { wire: 0, at: 0 } };
+        return { wires: w, feed: { wire: 0, at: 0 }, loads: coil ? [{ wire: 1, at: 0, L: s, Q: coil.Q, name: 'Base loading coil' }] : undefined };
       }
     }
   };
@@ -283,6 +305,25 @@
       });
     });
     return { wires: w, feed: { wire: 0, at: 0.5 } };
+  }
+
+  // PERformer radiator and radial lengths (in.) per band, from KJ6ER's published plan
+  function performerDims(fd) {
+    const T = { 7.15: [401, 396], 10.125: [289, 282], 14.175: [207, 198], 18.118: [165, 149], 21.225: [144, 120], 24.94: [126, 96], 28.4: [113, 80], 51: [64, 43] };
+    const key = Object.keys(T).map(Number).reduce((b, f) => Math.abs(f - fd) < Math.abs(b - fd) ? f : b);
+    return Math.abs(key - fd) / fd > 0.05 ? [207 * 14.175 / fd, 198 * 14.175 / fd] : T[key];
+  }
+
+  // tune a loading coil to resonance: Newton steps on inductance (dX/dL = ω), like sliding a coil tap
+  function tuneCoil(buildL, fd, ground) {
+    const w = 2 * Math.PI * fd * 1e6;
+    const X = L => HS.nec.solve({ ...buildL(L), freqMHz: fd, ground }).zAntenna.x;
+    let L = Math.max(0.05, -X(0.001) / w * 1e6);
+    for (let i = 0; i < 8; i++) {
+      const x = X(L); if (Math.abs(x) < 0.5) break;
+      L = Math.max(0.01, L - x / w * 1e6);
+    }
+    return L;
   }
 
   const cache = new Map();
@@ -346,6 +387,7 @@
     const g = groundOf(soil);
     const key = 'trim|' + type + '|' + fd + '|' + soil + '|' + JSON.stringify(geomParams(T, p));
     const bld = s => ({ ...T.build(p, fd, s, { soil, ground: g }), loadOhms: 0, maxSegFrac: T.maxSegFrac });
+    if (T.coil && T.coil(p, fd)) return memo(key + '|coil', () => tuneCoil(bld, fd, g));
     return memo(key, () => T.highZ ? trimHighZ(bld, fd, g) : trimScale(bld, fd, g));
   }
 

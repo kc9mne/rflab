@@ -256,6 +256,21 @@
       }
     }
 
+    // lumped loads (coils, capacitors, traps) in series with the wire at a node
+    const loadAt = (model.loads || []).map(ld => {
+      const w = model.wires[ld.wire];
+      const lp = w.p1.map((v, i) => v + (w.p2[i] - v) * ld.at);
+      let node = -1, best = Infinity;
+      mesh.wireSegs[ld.wire].forEach(si => [segs[si].nA, segs[si].nB].forEach(ni => {
+        const dd = norm(sub(nodes[ni].p, lp)); if (dd < best) { best = dd; node = ni; }
+      }));
+      const ms = []; basis.forEach((b, m) => { if (b.node === node) ms.push(m); });
+      if (ms.length !== 1) throw new Error('A load must sit where exactly two wire segments meet');
+      const z = loadImpedance(ld, model.freqMHz);
+      Ar[ms[0] * n + ms[0]] += z[0]; Ai[ms[0] * n + ms[0]] += z[1];
+      return { ld, m: ms[0], z };
+    });
+
     // excitation: 1 V delta gap at each feed node on its gap segment, oriented along its t
     const br = new Float64Array(n), bi = new Float64Array(n);
     const feedTerms = gaps.map(() => []);
@@ -294,11 +309,34 @@
     // input power: one feed (with any series loss), or the sum over in-phase 1 V feeds
     const Pin = feedI.length > 1 ? 0.5 * feedI.reduce((a, c) => a + c[0], 0) : 0.5 * (Ztot[0]) * (Ifr * Ifr + Ifi * Ifi);
 
+    // current through each lumped load and the power it burns, as a fraction of input power
+    const loads = loadAt.map(({ ld, m, z }) => {
+      const ir = xr[m] * sc[0] - xi[m] * sc[1], ii = xr[m] * sc[1] + xi[m] * sc[0];
+      const P = 0.5 * z[0] * (ir * ir + ii * ii);
+      return { ...ld, z: { r: z[0], x: z[1] }, current: Math.hypot(ir, ii) / Math.hypot(Ifr, Ifi), lossFrac: P / Pin };
+    });
     return {
+      loads,
       z: { r: Ztot[0], x: Ztot[1] }, zAntenna: { r: Zr, x: Zi }, loadOhms: load,
       segs, segI, k, Pin, ground: model.ground, freqMHz: model.freqMHz,
       lambda: mesh.lam, unknowns: n
     };
+  }
+
+  /* Impedance of a lumped load at f MHz. L in µH, C in pF, R in ohms; Q sets the coil's loss resistance (X/Q).
+   * type 'series' (default): R + jωL + 1/(jωC); 'trap': a coil in parallel with a capacitor. */
+  function loadImpedance(ld, fMHz) {
+    const w = 2 * Math.PI * fMHz * 1e6;
+    const xl = ld.L ? w * ld.L * 1e-6 : 0, rl = (ld.R || 0) + (ld.L && ld.Q ? xl / ld.Q : 0);
+    const xc = ld.C ? -1 / (w * ld.C * 1e-12) : 0;
+    if (ld.type === 'trap') {
+      // (rl + j xl) || (j xc)
+      const nr = -xl * xc, ni = rl * xc;            // (rl + j xl)(j xc)
+      const dr = rl, di = xl + xc;                  // rl + j(xl + xc)
+      const d = dr * dr + di * di;
+      return [(nr * dr + ni * di) / d, (ni * dr - nr * di) / d];
+    }
+    return [rl, xl + xc];
   }
 
   function csqrt(r, i) {
@@ -394,5 +432,5 @@
     return (v(j0, i0) * (1 - tx) + v(j0, i1) * tx) * (1 - ty) + (v(j1, i0) * (1 - tx) + v(j1, i1) * tx) * ty;
   }
 
-  HS.nec = { solve, gainAt, pattern, lookup, vertFrac, fresnel, C0 };
+  HS.nec = { solve, gainAt, pattern, lookup, vertFrac, fresnel, loadImpedance, C0 };
 })(typeof window !== 'undefined' ? window : globalThis);

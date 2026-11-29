@@ -104,6 +104,13 @@
       const copper = new T.MeshStandardMaterial({ color: 0xd98a3d, metalness: 0.6, roughness: 0.35 });
       const tubeR = w => (w.radius > 0.005 ? wR * 1.8 : wR);
       wires.forEach(w => dyn.add(cyl(w.p1, w.p2, tubeR(w), copper)));
+      // loading coils and traps: a fat dark-copper cylinder centred on the load
+      (d.model.loads || []).forEach(ld => {
+        const w = wires[ld.wire], at = w.p1.map((v, i) => v + (w.p2[i] - v) * ld.at);
+        const dir = w.p2.map((v, i) => v - w.p1[i]), len = Math.hypot(...dir) || 1, u = dir.map(v => v / len);
+        const h = Math.max(R * 0.025, 0.12), a = at.map((v, i) => v - u[i] * h / 2), b = at.map((v, i) => v + u[i] * h / 2);
+        dyn.add(cyl(a, b, Math.max(wR * 4, R * 0.008), new T.MeshStandardMaterial({ color: 0x8a4b1f, metalness: 0.4, roughness: 0.5 })));
+      });
       // feed point
       const fw = wires[d.model.feed.wire];
       const fp = fw.p1.map((v, i) => v + (fw.p2[i] - v) * d.model.feed.at);

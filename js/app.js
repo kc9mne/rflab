@@ -10,7 +10,7 @@
   const KM_MI = 0.621371;
   const mi = km => { const m = km * KM_MI; return m < 10 ? m.toFixed(1) : m.toFixed(0); };
 
-  const ant = (type, o = {}) => ({ type, height: 35, endHeight: 35, dir: 90, cutFor: 'auto', radials: 16, gpRadials: 4, elements: 3, sections: 2, pol: 'h', span: 90, ...o });
+  const ant = (type, o = {}) => ({ type, height: 35, endHeight: 35, dir: 90, cutFor: 'auto', radials: 16, gpRadials: 4, elements: 3, sections: 2, pol: 'h', span: 90, whip: '17', whipFt: 7, coilPos: 'base', coilQ: 150, ...o });
   const sysOf = (antenna, coax, coaxFt, match, power) => ({ antenna, coax, coaxFt, match, power });
   const stn = (id, name, grid, radio, noise, hf, vu, o = {}) => ({ id, name, grid, radio, ground: 'average', noise, elevFt: 650, elevAuto: true, hf, vu, ...o });
   const vuDefault = () => sysOf(ant('collinear', { height: 30, sections: 2 }), 'lmr400', 50, 'ideal', 50);
@@ -151,6 +151,10 @@
     if (T.params.includes('endHeight')) antFields += range('a-endHeight', hl.endHeight || 'Wire end height', p.endHeight, 3, 150, 1, 'ft');
     if (T.params.includes('dir')) antFields += range('a-dir', T.dirLabel || (ty === 'efhw' ? 'Wire runs toward' : (ty === 'hloop' || ty === 'delta') ? 'Orientation' : 'Wire runs'), p.dir, 0, 359, 1, '°', v => `${v}° ${compass(v)}`);
     if (T.params.includes('span')) antFields += `<label class="field"><span>Radial span</span><select id="a-span">${opt(90, '90° apart (directional)', p.span || 90)}${opt(180, '180° apart (omni)', p.span || 90)}</select></label>`;
+    if (T.params.includes('whip')) antFields += `<label class="field"><span>Whip</span><select id="a-whip">${opt('full', 'Full length from the plan', p.whip)}${opt('25', '25 ft whip, base coil when short', p.whip)}${opt('17', '17 ft whip, base coil when short', p.whip)}</select></label>`;
+    if (T.params.includes('whipFt')) antFields += `<label class="field"><span>Whip length</span><select id="a-whipFt">${[4, 5, 7, 10, 13, 17, 25].map(n => opt(n, n + ' ft', p.whipFt)).join('')}</select></label>`;
+    if (T.params.includes('coilPos')) antFields += `<label class="field"><span>Coil position</span><select id="a-coilPos">${opt('base', 'Base', p.coilPos)}${opt('center', 'Center of the whip', p.coilPos)}</select></label>`;
+    if (T.params.includes('coilQ')) antFields += `<label class="field"><span>Coil quality (Q)</span><select id="a-coilQ">${[[50, 'Q 50: molded mobile stick'], [100, 'Q 100: small portable coil'], [200, 'Q 200: good air-wound coil'], [400, 'Q 400: large air-wound coil']].map(([q, l]) => opt(q, l, p.coilQ)).join('')}</select></label>`;
     if (T.params.includes('elements')) antFields += `<label class="field"><span>Elements</span><select id="a-elements">${[2, 3, 4, 5].map(n => opt(n, n + ' elements', p.elements)).join('')}</select></label>`;
     if (T.params.includes('pol') && g === 'vu') antFields += `<label class="field"><span>Polarization</span><select id="a-pol">${opt('h', 'Horizontal (SSB, CW)', p.pol)}${opt('v', 'Vertical (FM)', p.pol)}</select></label>`;
     if (T.params.includes('sections')) antFields += `<label class="field"><span>Stacked sections</span><select id="a-sections">${[2, 3, 4].map(n => opt(n, n + ' × λ/2', p.sections)).join('')}</select></label>`;
@@ -253,7 +257,7 @@
       if (D.COAX[sys.coax].balanced) sys.match = 'none';
       if (t.value === 'duck') { sys.antenna.height = 5; sys.coaxFt = 0; }
       renderForm();
-    } else sys.antenna[key] = (key === 'cutFor' || key === 'pol') ? t.value : +t.value;
+    } else sys.antenna[key] = (key === 'cutFor' || key === 'pol' || key === 'whip' || key === 'coilPos') ? t.value : +t.value;
     compute();
   });
   form.addEventListener('click', e => {
@@ -327,18 +331,21 @@
     const W = c.watts, pAnt = W * Math.pow(10, -c.totalLoss / 10);
     const lossW = db => W * (1 - Math.pow(10, -db / 10));
     const coaxW = lossW(c.matchedLoss), misW = Math.max(0, lossW(c.lineLoss) - coaxW);
-    const antW = Math.max(0, W * Math.pow(10, -(c.totalLoss - c.antLoss) / 10) - pAnt);
-    const devW = Math.max(0, W - pAnt - coaxW - misW - antW);
+    const duckW = Math.max(0, W * Math.pow(10, -(c.totalLoss - c.antLoss) / 10) - pAnt);
+    const devW = Math.max(0, W - pAnt - coaxW - misW - duckW);
+    // power the loading coil (or other lumped load) turns into heat comes out of what reaches the antenna
+    const coilFrac = Math.min(1, (c.ana.sol.loads || []).reduce((a, l) => a + l.lossFrac, 0));
+    const coilW = pAnt * coilFrac, antW = duckW + coilW, pRad = pAnt - coilW;
     const pk = c.ana.pat;
     const swr = v => v > 50 ? '50+:1' : v.toFixed(2) + ':1';
     const multiFeed = !!c.ana.model.feeds;
     $('#system').innerHTML = `
       <h3>${esc(st.name)} on ${c.band.label}</h3>
       ${W ? `<div class="budget">
-        <div class="budget-bar" role="img" aria-label="${fmtW(pAnt)} of ${W} watts radiated">
-          <span class="b-out" style="width:${pct(pAnt / W)}%"></span><span class="b-coax" style="width:${pct(coaxW / W)}%"></span><span class="b-mis" style="width:${pct(misW / W)}%"></span><span class="b-dev" style="width:${pct(devW / W)}%"></span><span class="b-ant" style="width:${pct(antW / W)}%"></span>
+        <div class="budget-bar" role="img" aria-label="${fmtW(pRad)} of ${W} watts radiated">
+          <span class="b-out" style="width:${pct(pRad / W)}%"></span><span class="b-coax" style="width:${pct(coaxW / W)}%"></span><span class="b-mis" style="width:${pct(misW / W)}%"></span><span class="b-dev" style="width:${pct(devW / W)}%"></span><span class="b-ant" style="width:${pct(antW / W)}%"></span>
         </div>
-        <div class="budget-key"><span><i class="b-out"></i>${fmtW(pAnt)} W ${antW > 0.05 ? 'radiated' : 'reach the antenna'}</span>${coaxW > 0.05 ? `<span><i class="b-coax"></i>coax ${fmtW(coaxW)} W</span>` : ''}${misW > 0.05 ? `<span><i class="b-mis"></i>SWR loss ${fmtW(misW)} W</span>` : ''}${devW > 0.05 ? `<span><i class="b-dev"></i>balun / tuner ${fmtW(devW)} W</span>` : ''}${antW > 0.05 ? `<span><i class="b-ant"></i>lost in the antenna ${fmtW(antW)} W</span>` : ''}</div>
+        <div class="budget-key"><span><i class="b-out"></i>${fmtW(pRad)} W ${antW > 0.05 ? 'radiated' : 'reach the antenna'}</span>${coaxW > 0.05 ? `<span><i class="b-coax"></i>coax ${fmtW(coaxW)} W</span>` : ''}${misW > 0.05 ? `<span><i class="b-mis"></i>SWR loss ${fmtW(misW)} W</span>` : ''}${devW > 0.05 ? `<span><i class="b-dev"></i>balun / tuner ${fmtW(devW)} W</span>` : ''}${antW > 0.05 ? `<span><i class="b-ant"></i>${coilW > duckW ? 'heat in the coil' : 'lost in the antenna'} ${fmtW(antW)} W</span>` : ''}</div>
       </div>` : ''}
       <dl class="kv">
         <dt>Feedpoint impedance</dt><dd>${multiFeed ? 'matched (phasing network)' : `${z.r.toFixed(0)} ${z.x < 0 ? '−' : '+'} j${Math.abs(z.x).toFixed(0)} Ω`}</dd>
@@ -350,6 +357,8 @@
         <dt>Coax loss (matched)</dt><dd>${c.matchedLoss.toFixed(2)} dB</dd>
         <dt>Extra loss from SWR</dt><dd>${c.mismatchLoss.toFixed(2)} dB</dd>
         <dt>Total system loss</dt><dd>${c.totalLoss.toFixed(2)} dB</dd>
+        ${(c.ana.sol.loads || []).map(ld => `<dt>${esc(ld.name || 'Load')}</dt><dd>${ld.L ? ld.L.toFixed(2) + ' µH' : ''}${ld.C ? ' ' + ld.C.toFixed(0) + ' pF' : ''}${ld.Q ? ', Q ' + ld.Q : ''}</dd>
+          <dt>Heat in the ${ld.L && !ld.C ? 'coil' : 'load'}</dt><dd>${(100 * ld.lossFrac).toFixed(0)}% (${(10 * Math.log10(Math.max(1e-6, 1 - ld.lossFrac))).toFixed(1)} dB)</dd>`).join('')}
         <dt>Peak gain</dt><dd>${pk.max.toFixed(1)} dBi at ${pk.maxEl}°</dd>
         ${last.vu ? `<dt>Antenna height</dt><dd>${(c.hAnt / A.FT).toFixed(0)} ft</dd>` : ''}
         <dt>Receive noise floor</dt><dd>${P.sMeter(c.noiseDbm, last.vu)} (${c.noiseDbm.toFixed(0)} dBm)</dd>
