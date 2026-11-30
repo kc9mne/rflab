@@ -246,3 +246,12 @@ button, select, input { font: inherit; color: inherit; }
 .eye[aria-pressed="false"] { color: var(--ink-3); }
 .eye:hover { background: var(--panel-2); color: var(--ink); }
 .linkbtn.plain { color: var(--accent); text-decoration: underline; font-size: 12px; }
+
+/* ---- signal globe controls ---- */
+.sig-scale { display: inline-grid; grid-template-columns: auto auto; align-items: center; gap: 2px 6px; color: var(--scope-ink); font: 11px var(--font-mono); }
+.sig-scale .bar { grid-column: 1; width: 120px; height: 8px; border-radius: 4px; }
+.sig-scale .ticks { grid-column: 1; grid-row: 2; display: flex; justify-content: space-between; opacity: 0.75; }
+.sig-scale .sig-q { grid-column: 2; grid-row: 1 / span 2; width: 18px; height: 18px; border-radius: 50%; border: 1px solid rgba(255,255,255,0.35); display: grid; place-items: center; cursor: help; font-family: var(--font-display); }
+.sig-scale .sig-msg { grid-column: 1 / -1; opacity: 0.8; }
+.lbl-btn { border: 1px solid rgba(255,255,255,0.18) !important; margin-left: 8px; }
+.lbl-btn[aria-pressed="false"] { opacity: 0.7; }

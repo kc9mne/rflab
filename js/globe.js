@@ -1,5 +1,6 @@
-/* SkyHop coverage globe: day/night earth, Maidenhead field lines, stations and
- * the sky-wave hops between them (ionosphere height exaggerated 3x). */
+/* RFLab globes: day/night earth, Maidenhead field lines, stations and the paths between them
+ * (ionosphere height exaggerated 3x). The same module draws the signal map: shaded cells around a
+ * centre, the antenna's azimuth pattern laid on the ground, and a hover readout. */
 (function (root) {
   'use strict';
   const HS = root.HS = root.HS || {};
@@ -51,7 +52,7 @@
     const labelLayer = document.createElement('div');
     labelLayer.style.cssText = 'position:absolute;inset:0;pointer-events:none;overflow:hidden';
     el.appendChild(labelLayer);
-    let labels = [], homeKey = '';
+    let labels = [], homeKey = '', hoverFn = null, showLabels = true;
 
     function clear() {
       while (dyn.children.length) { const o = dyn.children.pop(); o.geometry && o.geometry.dispose(); o.material && o.material.dispose(); }
@@ -64,6 +65,8 @@
 
     function update(d) {
       clear();
+      hoverFn = d.hover || null;
+      d.links = d.links || [];
       // sun position from hour and month
       const doy = (d.cond.month - 0.5) * 30.4;
       const dec = 23.44 * Math.sin(2 * Math.PI * (doy - 81) / 365);
@@ -75,7 +78,10 @@
         m.position.copy(xyz(loc.lat, loc.lon, 1.003)); dyn.add(m);
       };
       mark(d.home.loc, d.home.color, true);
-      label(xyz(d.home.loc.lat, d.home.loc.lon, 1.01), `<b>${d.home.name}</b> ${d.home.grid}`, d.home.color);
+      label(xyz(d.home.loc.lat, d.home.loc.lon, 1.01), `<b>${d.home.name}</b>${d.home.grid ? ' ' + d.home.grid : ''}`, d.home.color);
+      (d.stations || []).forEach(st => { mark(st.loc, st.color); label(xyz(st.loc.lat, st.loc.lon, 1.01), `<b>${st.name}</b>`, st.color); });
+      if (d.signal) drawSignal(d.signal);
+      if (d.pattern) drawPattern(d.pattern);
 
       (d.repeaters || []).forEach(R => {
         const sz = Math.max(ms, 0.03);
@@ -152,6 +158,16 @@
         const ring = new T.Line(new T.BufferGeometry().setFromPoints(pts), new T.LineDashedMaterial({ color: new T.Color(d.home.color), dashSize: R * 0.05, gapSize: R * 0.04, transparent: true, opacity: 0.8 }));
         ring.computeLineDistances(); dyn.add(ring);
       }
+      if (d.frame) {
+        // signal map: centre on the map's middle, zoomed to its range
+        const key = d.frame.center.lat.toFixed(3) + ',' + d.frame.center.lon.toFixed(3) + '|' + d.frame.km;
+        if (key !== homeKey) {
+          const km = d.frame.km, dist = Math.min(4.4, 1 + km / 6371 * 2.9);
+          camera.position.copy(xyz(d.frame.center.lat - Math.min(25, km / 111 * 0.25), d.frame.center.lon, dist));
+          controls.target.set(0, 0, 0); controls.update(); homeKey = key;
+        }
+        render(); return;
+      }
       const key = d.home.grid + '|' + d.links.map(L => L.st.grid).join(',');
       if (key !== homeKey) {
         // frame home plus all stations
@@ -165,8 +181,80 @@
       render();
     }
 
+    /* shaded cells on a polar grid around a centre. Cells are grouped by opacity so each group is one mesh:
+     * solid (workable), faint grey (heard but too weak), and faded levels (only during an opening). */
+    function drawSignal(C) {
+      const nr = C.radials, ns = C.steps, groups = new Map();
+      const P = (i, k) => { const p = HS.terrain.dest(C.center, (((i % nr) + nr) % nr) * 360 / nr - 180 / nr, C.R * k / ns); return xyz(p.lat, p.lon, 1.0009); };
+      for (let i = 0; i < nr; i++) for (let k = 0; k < ns; k++) {
+        const idx = i * ns + k; let rgb, alpha;
+        if (C.diff) {
+          const dv = C.diff[idx]; if (!isFinite(dv)) continue;
+          rgb = HS.signalmap.divergeRGB(dv); alpha = 0.78;
+        } else {
+          const v = C.sig[idx]; if (!isFinite(v)) continue;
+          const okv = C.ok[idx];
+          if (okv === 1) { rgb = HS.signalmap.rampRGB(v, C.meterVu); alpha = 0.8; }
+          else if (okv === 2) { rgb = HS.signalmap.rampRGB(v, C.meterVu); alpha = Math.min(0.75, 0.15 + 3 * ((C.chance && C.chance[idx]) || 0.1)); }
+          else { rgb = HS.signalmap.WEAK_RGB; alpha = 0.1; }
+        }
+        const ak = Math.round(alpha * 20) / 20;
+        if (!groups.has(ak)) groups.set(ak, { pos: [], col: [] });
+        const G = groups.get(ak);
+        const a = P(i, k), b = P(i + 1, k), e = P(i, k + 1), f = P(i + 1, k + 1);
+        [a, e, b, b, e, f].forEach(v3 => { G.pos.push(v3.x, v3.y, v3.z); G.col.push(rgb[0] / 255, rgb[1] / 255, rgb[2] / 255); });
+      }
+      groups.forEach((G, ak) => {
+        const g = new T.BufferGeometry();
+        g.setAttribute('position', new T.Float32BufferAttribute(G.pos, 3));
+        g.setAttribute('color', new T.Float32BufferAttribute(G.col, 3));
+        dyn.add(new T.Mesh(g, new T.MeshBasicMaterial({ vertexColors: true, transparent: true, opacity: ak, depthWrite: false, side: T.DoubleSide })));
+      });
+      // outer edge of the map
+      const edge = []; for (let a = 0; a <= 360; a += 2) { const p = HS.terrain.dest(C.center, a, C.R); edge.push(xyz(p.lat, p.lon, 1.0012)); }
+      dyn.add(new T.Line(new T.BufferGeometry().setFromPoints(edge), new T.LineBasicMaterial({ color: 0x9fb8cc, transparent: true, opacity: 0.5 })));
+    }
+    // the azimuth pattern at one elevation, drawn on the ground around the centre (outer ring = peak gain)
+    function drawPattern(Pt) {
+      const top = Math.max(Pt.pat.max, Pt.patA ? Pt.patA.max : -99), Rp = Pt.km * 0.3;
+      const trace = (pat, color, dashed) => {
+        const pts = [];
+        for (let a = 0; a <= 360; a += 2) {
+          const f = Math.max(0.01, (HS.nec.lookup(pat, a, Pt.el) - (top - 30)) / 30);
+          const p = HS.terrain.dest(Pt.center, a, Rp * f); pts.push(xyz(p.lat, p.lon, 1.0016));
+        }
+        const line = new T.Line(new T.BufferGeometry().setFromPoints(pts), dashed
+          ? new T.LineDashedMaterial({ color, dashSize: Rp / 6371 * 0.06, gapSize: Rp / 6371 * 0.04, transparent: true, opacity: 0.8 })
+          : new T.LineBasicMaterial({ color }));
+        if (dashed) line.computeLineDistances();
+        dyn.add(line);
+      };
+      if (Pt.patA) trace(Pt.patA, 0xc8d4e0, true);
+      trace(Pt.pat, 0xffffff, false);
+    }
+
+    // hover readout: find the point on the earth under the pointer
+    const ray = new T.Raycaster(), ndc = new T.Vector2();
+    renderer.domElement.addEventListener('pointermove', e => {
+      const tip = document.getElementById('tooltip');
+      if (!hoverFn || e.buttons) { if (hoverFn) tip.hidden = true; return; }
+      const b = renderer.domElement.getBoundingClientRect();
+      ndc.set((e.clientX - b.left) / b.width * 2 - 1, -((e.clientY - b.top) / b.height) * 2 + 1);
+      ray.setFromCamera(ndc, camera);
+      const hit = ray.intersectObject(earth)[0];
+      const html = hit && hoverFn(Math.asin(Math.max(-1, Math.min(1, hit.point.y))) / D2R, Math.atan2(-hit.point.z, hit.point.x) / D2R);
+      if (!html) { tip.hidden = true; return; }
+      tip.innerHTML = html; tip.hidden = false;
+      tip.style.left = Math.min(e.clientX + 14, root.innerWidth - tip.offsetWidth - 8) + 'px';
+      tip.style.top = (e.clientY + 14) + 'px';
+    });
+    renderer.domElement.addEventListener('pointerleave', () => { if (hoverFn) document.getElementById('tooltip').hidden = true; });
+
+    function setLabels(on) { showLabels = on; labelLayer.style.display = on ? '' : 'none'; render(); }
+
     function render() {
       renderer.render(scene, camera);
+      if (!showLabels) return;
       const w = el.clientWidth, h = el.clientHeight;
       const camDir = camera.position.clone().normalize();
       labels.forEach(l => {
@@ -184,7 +272,7 @@
       renderer.setSize(w, h, false); camera.aspect = w / h; camera.updateProjectionMatrix(); render();
     }
     root.addEventListener('resize', resize);
-    return { update, resize, render };
+    return { update, resize, render, setLabels };
   }
   HS.globe = { init };
 })(typeof window !== 'undefined' ? window : globalThis);

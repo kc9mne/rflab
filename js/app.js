@@ -741,6 +741,11 @@
   }
   $('#sigRange').addEventListener('change', e => { S.sig.range[grp()] = +e.target.value; compute(true); });
   $('#sigRef').addEventListener('change', e => { S.sig.ref[grp()] = e.target.value; compute(true); });
+  $('#lblBtn').addEventListener('click', () => {
+    S.labels = S.labels === false; save();
+    $('#lblBtn').setAttribute('aria-pressed', S.labels); $('#lblBtn').textContent = S.labels ? 'Hide labels' : 'Show labels';
+    globe && globe.setLabels(S.labels); sigmap && sigmap.setLabels(S.labels);
+  });
   $('#sigShow').addEventListener('change', e => { S.sig.show = e.target.value; compute(true); });
   $('#sigEl').addEventListener('change', e => { S.sig.el = e.target.value === 'auto' ? 'auto' : +e.target.value; compute(true); });
 
@@ -783,20 +788,36 @@
     return out;
   }
 
+  /* draw a signal grid on the signal-map globe, with a compact scale in the control bar */
+  function drawSignalGlobe(o) {
+    const G = o.G, ready = G && !G.loading;
+    $('#sigScale').innerHTML = !G ? `<span class="sig-msg">${esc(o.empty)}</span>` : G.loading ? '<span class="sig-msg">Loading elevation data…</span>'
+      : `<span class="bar" style="background:${o.diff ? HS.signalmap.DIFF_CSS : HS.signalmap.RAMP_CSS}"></span><span class="ticks">${o.diff ? '<span>−10 dB</span><span>same</span><span>+10 dB</span>' : '<span>S1</span><span>S9</span><span>S9+20</span>'}</span><span class="sig-q" tabindex="0" title="${esc(o.help)}" aria-label="${esc(o.help)}">?</span>`;
+    sigmap.update({
+      cond: last.cond, span: o.km,
+      home: { loc: o.center, name: o.centerName, color: o.centerColor },
+      stations: o.stations,
+      signal: ready ? { center: o.center, R: o.km, radials: G.radials, steps: G.steps, sig: G.sig, ok: G.ok, chance: G.chance, diff: o.diff, meterVu: o.meterVu } : null,
+      pattern: { ...o.pattern, center: o.center, km: o.km },
+      frame: { center: o.center, km: o.km },
+      hover: (lat, lon) => {
+        if (!ready) return null;
+        const db = P.distBearing(o.center, { lat, lon });
+        if (db.km > o.km) return null;
+        const i = Math.round(db.brg / (360 / G.radials)) % G.radials, k = Math.min(G.steps - 1, Math.floor(db.km / o.km * G.steps));
+        return o.describe(i, k, db.brg, db.km);
+      }
+    });
+  }
+
   function renderRepeaterMap() {
     const R = viaRpt() || bandRepeaters()[0];
-    const G = rptGrid(R), rc = last.ch[R.id], legend = $('#sigLegend');
-    legend.hidden = false;
-    if (!G || G.loading) legend.innerHTML = G ? 'Loading elevation data for the repeater map…' : 'Add a station on this band to use as the user.';
-    else legend.innerHTML = `<div>Who can use ${esc(R.name)} (${esc(rptLabel(R))}): a station like ${esc(G.ref.name)} at each spot${G.real ? ', over real terrain' : ', smooth earth'}</div>
-      <div class="bar" style="background:${HS.signalmap.RAMP_CSS}"></div><div class="ticks"><span>S1</span><span>S5</span><span>S9</span><span>S9+20</span></div>
-      <div class="sw"><span>Shaded: works both ways (repeater's signal shown)</span></div>
-      <div class="sw"><span><i style="background:${HS.signalmap.WEAK};outline:1px solid rgba(255,255,255,0.25)"></i>Hears the repeater but can't get into it</span></div>
-      <div class="sw"><span><span class="pl"></span>Repeater antenna pattern at the horizon</span></div>`;
+    const G = rptGrid(R), rc = last.ch[R.id];
     const fmtDb = v => (v >= 0 ? '+' : '−') + Math.abs(v).toFixed(1);
-    sigmap.update({
-      center: R.loc, maxKm: S.sig.range.vu, vu: true, homeColor: RPT_COLOR,
-      cells: G && !G.loading ? G : null, diff: null,
+    drawSignalGlobe({
+      G, empty: 'Add a station on this band to use as the user.', center: R.loc, km: S.sig.range.vu, meterVu: true,
+      centerName: R.name, centerColor: RPT_COLOR,
+      help: `Who can use ${R.name} (${rptLabel(R)}): a station like ${G && G.ref ? G.ref.name : 'the one under Heard by'} at each spot${G && G.real ? ', over real terrain' : ''}. Shaded: works both ways (the repeater's signal is shown). Faint grey: hears the repeater but can't get into it. White line: the repeater's antenna pattern at the horizon.`,
       pattern: { pat: rc.ana.pat, patA: null, el: 0 },
       stations: [{ loc: S.home.loc, name: S.home.name, color: colorOf(S.home) }, ...shownRemotes().map(r => ({ loc: r.loc || locOf(r), name: r.name, color: colorOf(r) })),
         ...bandRepeaters().filter(x => x.id !== R.id).map(x => ({ loc: x.loc || locOf(x), name: x.name, color: RPT_COLOR }))],
@@ -805,7 +826,7 @@
         const h = `<b>${mi(km)} mi from ${esc(R.name)}, ${Math.round(brg)}° ${compass(brg)}</b><br>`;
         if (!c) return h;
         return h + `Repeater → them: ${P.sMeter(c.down.sig, true)}, SNR ${fmtDb(c.down.snr)} dB ${c.dOk ? '✓' : '✗'}<br>Them → repeater: ${P.sMeter(c.up.sig, true)}, SNR ${fmtDb(c.up.snr)} dB ${c.uOk ? '✓' : '✗'}<br>`
-          + (c.dOk && c.uOk ? 'Can use the repeater' : c.dOk ? 'Hears it, but the repeater can\u2019t hear them' : c.uOk ? 'The repeater hears them, but they can\u2019t hear it' : 'Out of range');
+          + (c.dOk && c.uOk ? 'Can use the repeater' : c.dOk ? 'Hears it, but the repeater can’t hear them' : c.uOk ? 'The repeater hears them, but they can’t hear it' : 'Out of range');
       }
     });
   }
@@ -814,11 +835,10 @@
     if (!sigmap || view !== 'signal') return;
     sigControls();
     if (S.sig.show === 'rpt' && bandRepeaters().length) { renderRepeaterMap(); return; }
-    const G = last.signal, hc = last.ch.home, vu = last.vu;
-    // the azimuth cut is taken at the angle the selected station's path needs (or the pattern peak)
+    const G = last.signal, hc = last.ch.home, vu = last.vu, m6 = D.BANDS[S.band].f > 30;
+    // the azimuth cut is taken at the angle most of the map needs (the one-hop takeoff angle for half the range)
     let el = S.sig.el;
     if (el === 'auto') {
-      // the one-hop takeoff angle for half the map's range (capped at a 3,000 km hop): where most of the map is reached
       const d = Math.min(S.sig.range[grp()] / 2, 3000), th = d / (2 * 6371), h = 300;
       el = vu ? 0 : Math.max(3, Math.round(Math.atan((Math.cos(th) - 6371 / (6371 + h)) / Math.sin(th)) * 180 / Math.PI));
     }
@@ -834,24 +854,16 @@
         }
       }
     }
-    const legend = $('#sigLegend');
-    legend.hidden = false;
-    if (!G || G.loading) {
-      legend.innerHTML = G ? 'Loading elevation data for the signal map…' : 'Add a station on this band to use as the receiver.';
-    } else {
-      const head = `<div>Your ${esc(D.BANDS[S.band].label)} signal as heard by a station like ${esc(G.ref.name)}${vu ? (G.real ? ', over real terrain' : ', smooth earth') : `, ${String(S.hour).padStart(2, '0')}:00Z`}</div>`;
-      legend.innerHTML = head + (diff
-        ? `<div>Change from setup A, where ${esc(D.MODES[S.mode].label)} works in both</div><div class="bar" style="background:${HS.signalmap.DIFF_CSS}"></div><div class="ticks"><span>10 dB weaker</span><span>same</span><span>10 dB stronger</span></div>
-           <div class="sw"><span>Full blue or red: reachable with only one of the two setups</span></div>`
-        : `<div class="bar" style="background:${HS.signalmap.RAMP_CSS}"></div><div class="ticks"><span>S1</span><span>S5</span><span>S9</span><span>S9+20</span></div>
-           <div class="sw"><span><i style="background:${HS.signalmap.WEAK};outline:1px solid rgba(255,255,255,0.25)"></i>Heard, too weak for ${esc(D.MODES[S.mode].label)}</span>${vu ? '' : '<span>Empty: band skips or is closed</span>'}</div>`
-           + (vu || D.BANDS[S.band].f >= 21 ? `<div class="sw"><span><i style="background:rgba(239,166,60,0.4)"></i>Faded: only during ${vu ? 'a tropo duct' : D.BANDS[S.band].f > 30 ? 'sporadic-E or a tropo duct' : 'a sporadic-E opening'}; stronger fade = likelier</span></div>` : ''))
-        + `<div class="sw"><span><span class="pl"></span>Your pattern at ${el}°</span>${last.A ? '<span><span class="pl a"></span>Setup A</span>' : ''}</div>`;
-    }
+    const mode = D.MODES[S.mode].label;
+    const opening = vu ? 'a tropo duct' : m6 ? 'sporadic-E or a tropo duct' : D.BANDS[S.band].f >= 21 ? 'a sporadic-E opening' : '';
+    const help = diff
+      ? `Change from setup A where ${mode} works with both: blue is stronger now, red is weaker. Full blue or red: reachable with only one of the two setups. White line: your pattern at ${el}°; dashed: setup A.`
+      : `Your ${D.BANDS[S.band].label} signal as heard by a station like ${G && G.ref ? G.ref.name : 'the one under Heard by'}${vu ? (G && G.real ? ', over real terrain' : ', smooth earth') : `, ${String(S.hour).padStart(2, '0')}:00Z`}. Brighter is stronger. Faint grey: heard, but too weak for ${mode}.${vu ? '' : ' Empty: the band skips or is closed.'}${opening ? ` Faded: only during ${opening}; a stronger fade is likelier.` : ''} White line: your antenna pattern at ${el}° above the horizon${last.A ? '; dashed: setup A' : ''}.`;
     const fmtDb = v => (v >= 0 ? '+' : '−') + Math.abs(v).toFixed(1);
-    sigmap.update({
-      center: S.home.loc, maxKm: S.sig.range[grp()], vu, meterVu: vu || D.BANDS[S.band].f > 30, homeColor: colorOf(S.home),
-      cells: G && !G.loading ? G : null, diff,
+    drawSignalGlobe({
+      G, diff, help, empty: 'Add a station on this band to use as the receiver.',
+      center: S.home.loc, km: S.sig.range[grp()], meterVu: vu || m6,
+      centerName: S.home.name, centerColor: colorOf(S.home),
       pattern: { pat: hc.ana.pat, patA: last.A ? last.A.chain.ana.pat : null, el },
       stations: shownRemotes().map(r => ({ loc: r.loc || locOf(r), name: r.name, color: colorOf(r) })),
       describe(i, k, brg, km) {
@@ -859,19 +871,18 @@
         let h = `<b>${mi(km)} mi at ${Math.round(brg)}° ${compass(brg)}</b><br>`;
         if (diff) {
           const ca = GA.info[i * G.steps + k], dv = diff[i * G.steps + k];
-          const line = (lab, x) => !x || x.closed || (!x.vu && x.pOpen < 0.5) ? `${lab}: band closed or skips` : `${lab}: ${P.sMeter(x.sig, vu)}, SNR ${fmtDb(x.snr)} dB, gain ${fmtDb(x.gt)} dBi`;
+          const line = (lab, x) => !x || x.closed || (!x.vu && x.pOpen < 0.5) ? `${lab}: band closed or skips` : `${lab}: ${P.sMeter(x.sig, vu || m6)}, SNR ${fmtDb(x.snr)} dB, gain ${fmtDb(x.gt)} dBi`;
           return h + line('Now', c) + '<br>' + line('Setup A', ca) + (isFinite(dv) && Math.abs(dv) < 90 ? `<br><b>${fmtDb(dv)} dB</b> vs A` : '');
         }
         if (!c) return h;
         if (c.closed) return h + 'Too close for a sky-wave hop';
-        const m6 = D.BANDS[S.band].f > 30;
         if (c.mode === 'Duct') return h + `Tropospheric duct: ${Math.max(1, Math.round(100 * c.pOpen))}% chance this hour<br>While it lasts: ${P.sMeter(c.sig, m6)} · SNR ${fmtDb(c.snr)} dB`;
         if (c.mode === 'Es') return h + `Sporadic-E, ${c.hops} hop${c.hops > 1 ? 's' : ''} · takeoff ${Math.round(c.el)}° · needs foEs ≥ ${c.needFoEs.toFixed(1)} MHz<br>${Math.round(100 * c.esChance)}% chance of an opening this hour<br>While open: ${P.sMeter(c.sig, m6)} · SNR ${fmtDb(c.snr)} dB · your antenna ${fmtDb(c.gt)} dBi`;
-        if (c.mode === 'LOS') return h + `Local path (${c.los ? 'line of sight' : c.scatter ? 'troposcatter' : 'diffraction'})<br>Your antenna ${fmtDb(c.gt)} dBi that way<br>${P.sMeter(c.sig, m6)} · SNR ${fmtDb(c.snr)} dB<br>${D.MODES[S.mode].label}: ${Math.round(c.rel * 100)}% chance`;
-        if (c.vu) return h + `${c.los ? 'Line of sight' : c.scatter ? 'Troposcatter' : 'Beyond line of sight'}<br>Your antenna ${fmtDb(c.gt)} dBi that way<br>${P.sMeter(c.sig, true)} · SNR ${fmtDb(c.snr)} dB<br>${D.MODES[S.mode].label}: ${Math.round(c.rel * 100)}% chance`
+        if (c.mode === 'LOS') return h + `Local path (${c.los ? 'line of sight' : c.scatter ? 'troposcatter' : 'diffraction'})<br>Your antenna ${fmtDb(c.gt)} dBi that way<br>${P.sMeter(c.sig, m6)} · SNR ${fmtDb(c.snr)} dB<br>${mode}: ${Math.round(c.rel * 100)}% chance`;
+        if (c.vu) return h + `${c.los ? 'Line of sight' : c.scatter ? 'Troposcatter' : 'Beyond line of sight'}<br>Your antenna ${fmtDb(c.gt)} dBi that way<br>${P.sMeter(c.sig, true)} · SNR ${fmtDb(c.snr)} dB<br>${mode}: ${Math.round(c.rel * 100)}% chance`
           + (c.duct && c.duct.p >= 0.005 ? `<br>Tropo duct${c.duct.water >= 0.15 ? ` (${Math.round(100 * c.duct.water)}% over water)` : ''}: ${Math.max(1, Math.round(100 * c.duct.p))}% chance; ${P.sMeter(c.duct.sig, true)} while it lasts` : '');
         if (c.pOpen < 0.5) return h + `${c.hops} hop${c.hops > 1 ? 's' : ''} at ${Math.round(c.el)}°, but the band skips here (MUF ${c.muf.toFixed(1)} MHz)`;
-        return h + `${c.hops} hop${c.hops > 1 ? 's' : ''} · takeoff ${Math.round(c.el)}° · MUF ${c.muf.toFixed(1)} MHz<br>Your antenna ${fmtDb(c.gt)} dBi at that angle<br>${P.sMeter(c.sig, m6)} · SNR ${fmtDb(c.snr)} dB<br>${D.MODES[S.mode].label}: ${Math.round(c.rel * 100)}% chance`;
+        return h + `${c.hops} hop${c.hops > 1 ? 's' : ''} · takeoff ${Math.round(c.el)}° · MUF ${c.muf.toFixed(1)} MHz<br>Your antenna ${fmtDb(c.gt)} dBi at that angle<br>${P.sMeter(c.sig, m6)} · SNR ${fmtDb(c.snr)} dB<br>${mode}: ${Math.round(c.rel * 100)}% chance`;
       }
     });
   }
@@ -899,12 +910,13 @@
     view = b.dataset.view;
     document.querySelectorAll('.vt[data-view]').forEach(x => { x.classList.toggle('active', x === b); x.setAttribute('aria-selected', x === b); });
     $('#view-antenna').hidden = view !== 'antenna'; $('#view-map').hidden = view !== 'map'; $('#view-signal').hidden = view !== 'signal';
-    $('#sigControls').hidden = view !== 'signal'; $('#sigLegend').hidden = view !== 'signal';
+    $('#sigControls').hidden = view !== 'signal';
+    $('#lblBtn').hidden = view === 'antenna';
     $('#gainLegend').hidden = view !== 'antenna';
     $('#covBtn').hidden = !(view === 'map' && grp() === 'vu');
     $('#covLegend').hidden = true;
     if (view === 'map' && S.coverage) compute(true);
-    $('#viewHint').textContent = view === 'antenna' ? 'Drag to orbit · scroll to zoom' : view === 'signal' ? 'Hover for the prediction at any spot' : (grp() === 'vu' ? 'Drag to spin · scroll to zoom · dashed ring: your radio horizon' : 'Drag to spin · ionosphere height shown 3× · day/night from the hour');
+    $('#viewHint').textContent = view === 'antenna' ? 'Drag to orbit · scroll to zoom' : view === 'signal' ? 'Drag to spin · scroll to zoom · hover for the prediction' : (grp() === 'vu' ? 'Drag to spin · scroll to zoom · dashed ring: your radio horizon' : 'Drag to spin · ionosphere height shown 3× · day/night from the hour');
     (view === 'antenna' ? view3d : view === 'map' ? globe : sigmap)?.resize();
     if (view === 'signal') compute(true);
   }));
@@ -913,7 +925,9 @@
   try {
     view3d = HS.view3d.init($('#view-antenna'));
     globe = HS.globe.init($('#view-map'));
-    sigmap = HS.signalmap.init($('#view-signal'));
+    sigmap = HS.globe.init($('#view-signal'));
+    globe.setLabels(S.labels !== false); sigmap.setLabels(S.labels !== false);
+    $('#lblBtn').setAttribute('aria-pressed', S.labels !== false); $('#lblBtn').textContent = S.labels !== false ? 'Hide labels' : 'Show labels';
   } catch (e) {
     $('#canvasWrap').innerHTML = '<p class="warn" style="margin:16px">The 3D view needs WebGL, which is turned off in this browser. The predictions below still work.</p>';
   }
