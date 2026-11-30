@@ -27,7 +27,7 @@
 
     // coastlines
     const landMat = new T.LineBasicMaterial({ color: 0x9fb8cc, transparent: true, opacity: 0.75 });
-    (HS.LAND || []).forEach(line => {
+    [...(HS.LAND || []), ...(HS.LAKES || [])].forEach(line => {
       const pts = line.map(([lon, lat]) => xyz(lat, lon, 1.001));
       scene.add(new T.Line(new T.BufferGeometry().setFromPoints(pts), landMat));
     });

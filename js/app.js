@@ -479,7 +479,8 @@
       if (o.terr && o.terr.terrainLoss > 1) parts.push(`hills −${o.terr.terrainLoss.toFixed(0)} dB`);
       if (o.clutter > 0.5) parts.push(`trees and buildings −${o.clutter.toFixed(0)} dB`);
       if (o.polLoss > 3) parts.push(`polarization mismatch −${o.polLoss.toFixed(0)} dB`);
-      const duct = o.ductChance ? `<br>Tropo duct: about ${Math.max(1, Math.round(100 * o.ductChance))}% chance this hour; ${o.ductS} (SNR ${o.ductSnr > 0 ? '+' : ''}${o.ductSnr.toFixed(0)} dB) while it lasts` : '';
+      const wet = o.ductWater >= 0.15 ? ` (path ${Math.round(100 * o.ductWater)}% over water, where ducts form more often)` : '';
+      const duct = o.ductChance ? `<br>Tropo duct${wet}: about ${Math.max(1, Math.round(100 * o.ductChance))}% chance this hour; ${o.ductS} (SNR ${o.ductSnr > 0 ? '+' : ''}${o.ductSnr.toFixed(0)} dB) while it lasts` : '';
       return parts.join(' · ') + duct + `<br>Your antenna ${sg(o.gt)} dBi toward them; theirs ${sg(o.gr)} dBi`;
     }
     const gains = `<br>Your antenna ${sg(o.gt)} dBi there; theirs ${sg(o.gr)} dBi`;
@@ -699,7 +700,7 @@
       for (let i = 0; i < NR; i++) { const pr = profileAlong(S.home.loc, i * 360 / NR, R, NSt); if (!pr) return { loading: true, ref }; grid.push(pr); }
       real = true;
     }
-    const n = NR * NSt, sig = new Float32Array(n).fill(NaN), ok = new Uint8Array(n), info = new Array(n);
+    const n = NR * NSt, sig = new Float32Array(n).fill(NaN), ok = new Uint8Array(n), info = new Array(n), chance = new Float32Array(n);
     for (let i = 0; i < NR; i++) {
       const brg = i * 360 / NR;
       for (let k = 0; k < NSt; k++) {
@@ -709,18 +710,18 @@
           const L = P.losBudget({ ...home, loc: S.home.loc }, { ...ref, loc: TR.dest(S.home.loc, brg, km) }, hc, rc, km, brg, (brg + 180) % 360, cond, sp);
           const dOk = L.ductC && L.ductC.p >= 0.01 && L.ductC.snr >= req;
           if (L.snr >= req) { sig[idx] = L.sig; ok[idx] = 1; }
-          else if (dOk) { sig[idx] = L.ductC.sig; ok[idx] = 2; }
+          else if (dOk) { sig[idx] = L.ductC.sig; ok[idx] = 2; chance[idx] = L.ductC.p; }
           else { sig[idx] = L.sig; ok[idx] = 0; }
           info[idx] = { vu: true, snr: L.snr, sig: L.sig, gt: L.gt, el: L.el, los: L.los, scatter: L.scatter, duct: L.ductC, rel: normCdf((L.snr - req) / L.sigma) };
         } else {
           const L = P.link({ ...home, loc: S.home.loc }, { ...ref, loc: TR.dest(S.home.loc, brg, km) }, null, cond, hc, rc);
           if (L.ok && L.pOpen >= 0.5) { sig[idx] = L.sig; ok[idx] = L.snr >= req ? 1 : 0; }
-          else if (L.ok && (L.mode === 'Es' || L.mode === 'Duct') && L.pOpen >= 0.01) { sig[idx] = L.sig; ok[idx] = L.snr >= req ? 2 : 0; }
+          else if (L.ok && (L.mode === 'Es' || L.mode === 'Duct') && L.pOpen >= 0.01) { sig[idx] = L.sig; ok[idx] = L.snr >= req ? 2 : 0; chance[idx] = L.pOpen; }
           info[idx] = L.ok ? { mode: L.mode, ductChance: L.ductChance, scatter: L.scatter, hops: L.hops, el: L.el, muf: L.muf, needFoEs: L.needFoEs, esChance: L.esChance, los: L.los, gt: L.gt, snr: L.snr, sig: L.sig, pOpen: L.pOpen, rel: L.rel[S.mode] } : { closed: true };
         }
       }
     }
-    const out = { radials: NR, steps: NSt, sig, ok, info, R, ref, real };
+    const out = { radials: NR, steps: NSt, sig, ok, info, chance, R, ref, real };
     sigCache.set(key, out);
     if (sigCache.size > 30) sigCache.delete(sigCache.keys().next().value);
     return out;
@@ -844,7 +845,7 @@
            <div class="sw"><span>Full blue or red: reachable with only one of the two setups</span></div>`
         : `<div class="bar" style="background:${HS.signalmap.RAMP_CSS}"></div><div class="ticks"><span>S1</span><span>S5</span><span>S9</span><span>S9+20</span></div>
            <div class="sw"><span><i style="background:${HS.signalmap.WEAK};outline:1px solid rgba(255,255,255,0.25)"></i>Heard, too weak for ${esc(D.MODES[S.mode].label)}</span>${vu ? '' : '<span>Empty: band skips or is closed</span>'}</div>`
-           + (vu || D.BANDS[S.band].f >= 21 ? `<div class="sw"><span><i style="background:rgba(239,166,60,0.4)"></i>Faded: only during ${vu ? 'a tropo duct' : D.BANDS[S.band].f > 30 ? 'sporadic-E or a tropo duct' : 'a sporadic-E opening'} (hover for the chance)</span></div>` : ''))
+           + (vu || D.BANDS[S.band].f >= 21 ? `<div class="sw"><span><i style="background:rgba(239,166,60,0.4)"></i>Faded: only during ${vu ? 'a tropo duct' : D.BANDS[S.band].f > 30 ? 'sporadic-E or a tropo duct' : 'a sporadic-E opening'}; stronger fade = likelier</span></div>` : ''))
         + `<div class="sw"><span><span class="pl"></span>Your pattern at ${el}°</span>${last.A ? '<span><span class="pl a"></span>Setup A</span>' : ''}</div>`;
     }
     const fmtDb = v => (v >= 0 ? '+' : '−') + Math.abs(v).toFixed(1);
@@ -868,7 +869,7 @@
         if (c.mode === 'Es') return h + `Sporadic-E, ${c.hops} hop${c.hops > 1 ? 's' : ''} · takeoff ${Math.round(c.el)}° · needs foEs ≥ ${c.needFoEs.toFixed(1)} MHz<br>${Math.round(100 * c.esChance)}% chance of an opening this hour<br>While open: ${P.sMeter(c.sig, m6)} · SNR ${fmtDb(c.snr)} dB · your antenna ${fmtDb(c.gt)} dBi`;
         if (c.mode === 'LOS') return h + `Local path (${c.los ? 'line of sight' : c.scatter ? 'troposcatter' : 'diffraction'})<br>Your antenna ${fmtDb(c.gt)} dBi that way<br>${P.sMeter(c.sig, m6)} · SNR ${fmtDb(c.snr)} dB<br>${D.MODES[S.mode].label}: ${Math.round(c.rel * 100)}% chance`;
         if (c.vu) return h + `${c.los ? 'Line of sight' : c.scatter ? 'Troposcatter' : 'Beyond line of sight'}<br>Your antenna ${fmtDb(c.gt)} dBi that way<br>${P.sMeter(c.sig, true)} · SNR ${fmtDb(c.snr)} dB<br>${D.MODES[S.mode].label}: ${Math.round(c.rel * 100)}% chance`
-          + (c.duct && c.duct.p >= 0.005 ? `<br>Tropo duct: ${Math.max(1, Math.round(100 * c.duct.p))}% chance; ${P.sMeter(c.duct.sig, true)} while it lasts` : '');
+          + (c.duct && c.duct.p >= 0.005 ? `<br>Tropo duct${c.duct.water >= 0.15 ? ` (${Math.round(100 * c.duct.water)}% over water)` : ''}: ${Math.max(1, Math.round(100 * c.duct.p))}% chance; ${P.sMeter(c.duct.sig, true)} while it lasts` : '');
         if (c.pOpen < 0.5) return h + `${c.hops} hop${c.hops > 1 ? 's' : ''} at ${Math.round(c.el)}°, but the band skips here (MUF ${c.muf.toFixed(1)} MHz)`;
         return h + `${c.hops} hop${c.hops > 1 ? 's' : ''} · takeoff ${Math.round(c.el)}° · MUF ${c.muf.toFixed(1)} MHz<br>Your antenna ${fmtDb(c.gt)} dBi at that angle<br>${P.sMeter(c.sig, m6)} · SNR ${fmtDb(c.snr)} dB<br>${D.MODES[S.mode].label}: ${Math.round(c.rel * 100)}% chance`;
       }

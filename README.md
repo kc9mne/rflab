@@ -22,6 +22,7 @@ Everything it needs (Three.js, coastlines and US state borders included) ships i
 - **Signal map** (`js/signalmap.js`): a great-circle (azimuthal-equidistant) map centred on your station, shaded by your predicted S-meter reading at a station set up like one you pick, with your azimuth pattern drawn at the centre so lobes line up with where they land. "Change vs setup A" shows where a change (height, inverted-V, antenna type) gains or loses, in dB. Ground-reflection lobes and nulls in the elevation pattern show up as stronger and weaker rings at the distances whose hops need those angles.
 - **Repeaters** (2 m / 70 cm): a site with tower height, antenna, feedline, power, a commercial-grade receiver and duplexer loss. Choose "Via" a repeater and every contact becomes two links over real terrain (you to the repeater, the repeater to them); the weaker leg sets the result. Cards show whether the repeater hears you and you hear it, and the signal map's "Repeater coverage" shows where a station like one you pick can use it both ways, or can only hear it. Not modeled: desense, capture, intermod, tone squelch, linked systems.
 - **Seasonal tropo and ducting** (6 m, 2 m, 70 cm): surface refractivity follows the season (about 305 N-units in winter to 340 in summer at mid-latitudes), so troposcatter is several dB better in summer and before dawn. Tropospheric ducts are modeled like sporadic-E: a chance per hour (summer and autumn nights and mornings, more often on UHF, rarely on 6 m, fading past ~1,000 km) and a near-free-space signal while the duct lasts. Cards show the duct chance and signal; the signal map fades areas reachable only through a duct, with ranges out to 600 mi (smooth earth past 160 mi).
+- **Coastlines and over-water ducting**: a 0.1° land / sea / lake grid (`js/water.js`, built by `tools/build-water.js` from Natural Earth land and OpenStreetMap lakes) tells the ducting model how much of a path crosses sea or large lakes and whether each station is near the shore. Over-water paths duct far more often (Gulf of Mexico, Great Lakes, coasts), hold together farther and stay open through the day; inland stations couple into a water duct less readily. The signal map's faded areas are stronger where a duct is likelier, and large lakes are drawn on the maps.
 - **Station visibility**: each remote station has an eye toggle (and Show all / Hide all) to keep it in your list but off the cards and maps.
 - **Stations** have one radio and two antenna systems (HF and VHF/UHF), each with its own feedline, matching and power.
 - **Feedline and matching** (`js/data.js`, `js/prop.js`): datasheet-fit coax loss for RG, LMR and Heliax lines plus 450 Ω window line, extra loss from SWR, balun/unun loss, built-in or external tuner.
@@ -42,8 +43,17 @@ node tests/kj6er.test.js   # PERformer vs. the designer's published 4NEC2 result
 node tests/loads.test.js   # coils, capacitors and traps against theory
 node tests/es.test.js      # 6 m sporadic-E chances by month, hour and distance; local 6 m
 node tests/tropo.test.js   # troposcatter calibration and long local paths on 6 m, 2 m and 70 cm
+node tests/water.test.js   # land/sea/lake grid and over-water ducting
 ```
 
 ## Next up
 
 80 m, 33 cm (Meshtastic), the rest of the KJ6ER family, higher-resolution terrain for short paths, repeater desense and linking, ground wave for short paths, VOACAP-grade propagation, shareable setup links.
+
+## Data and licences
+
+- Coastlines and land: Natural Earth (public domain), via world-atlas.
+- US state borders: US Census Bureau (public domain), via us-atlas.
+- Lakes (`js/water.js`, `js/lakes.js`): © OpenStreetMap contributors, available under the Open Database License (ODbL), via geo-maps earth-lakes-10km. These two generated files are derived databases and are available under the ODbL.
+- Elevation tiles: Terrarium tiles on AWS Open Data (Tilezen / Mapzen), loaded at run time.
+- KJ6ER antenna designs: © Greg Mihran, KJ6ER, free plans at kj6er.net; RFLab models them from the published dimensions.

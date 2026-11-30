@@ -53,7 +53,7 @@
       const key = data.center.lat.toFixed(3) + ',' + data.center.lon.toFixed(3) + '|' + data.maxKm + '|' + geom.R + '|' + geom.cx + '|' + geom.cy;
       if (lineCache.key === key) return lineCache.lines;
       const out = [];
-      [[HS.LAND || [], 'land'], [HS.STATES || [], 'state']].forEach(([set, kind]) => set.forEach(line => {
+      [[HS.LAND || [], 'land'], [HS.LAKES || [], 'land'], [HS.STATES || [], 'state']].forEach(([set, kind]) => set.forEach(line => {
         let cur = [];
         line.forEach(([lon, lat]) => {
           const p = project(lat, lon);
@@ -91,7 +91,9 @@
           } else {
             const v = C.sig[idx]; if (!isFinite(v)) continue;
             const mv = data.meterVu ?? data.vu;
-            fill = C.ok[idx] === 2 ? ramp(v, mv).replace('rgb(', 'rgba(').replace(')', ',0.42)') : C.ok[idx] ? ramp(v, mv) : WEAK;
+            // faded cells: only during an opening; opacity follows its chance (1% faint, 20%+ strong)
+            const alpha = C.chance ? Math.min(0.8, 0.16 + 3 * (C.chance[idx] || 0)) : 0.42;
+            fill = C.ok[idx] === 2 ? ramp(v, mv).replace('rgb(', 'rgba(').replace(')', `,${alpha.toFixed(2)})`) : C.ok[idx] ? ramp(v, mv) : WEAK;
           }
           const a0 = i * da - da / 2 - Math.PI / 2, a1 = a0 + da;
           const r0 = k / C.steps * R, r1 = (k + 1) / C.steps * R + 0.8;

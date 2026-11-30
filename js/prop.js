@@ -304,20 +304,74 @@
     const al = Math.abs(pt.lat);
     return (al < 20 ? 350 : 322) + 18 * phase * Math.min(1, al / 30);
   }
+  /* land / sea / lake lookup from the precomputed grid (js/water.js); 0 land, 1 sea, 2 lake */
+  const B64 = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_';
+  const waterRows = new Map();
+  function waterAt(lat, lon) {
+    const W = HS.WATER; if (!W) return 0;
+    const y = Math.floor((lat - W.lat0) / W.cell);
+    if (y < 0 || y >= W.ny) return lat > 0 ? 1 : 0;   // arctic ocean / antarctica
+    let row = waterRows.get(y);
+    if (!row) {
+      row = new Uint8Array(W.nx);
+      const enc = W.rows[y]; let x = 0, v = 0, sh = 0;
+      for (let i = 0; i < enc.length; i++) {
+        const d = B64.indexOf(enc[i]); v |= (d & 31) << sh;
+        if (d & 32) { sh += 5; continue; }
+        const len = Math.floor(v / 3), c = v % 3; row.fill(c, x, x + len); x += len; v = 0; sh = 0;
+      }
+      waterRows.set(y, row);
+    }
+    const x = ((Math.floor((lon + 180) / W.cell) % W.nx) + W.nx) % W.nx;
+    return row[x];
+  }
+  // how much of a path crosses sea or lake, and whether each end is near open water (within ~60 km)
+  const pathCache = new Map();
+  function pathWater(a, b) {
+    const k = a.lat.toFixed(2) + ',' + a.lon.toFixed(2) + '>' + b.lat.toFixed(2) + ',' + b.lon.toFixed(2);
+    if (pathCache.has(k)) return pathCache.get(k);
+    const N = 48; let sea = 0, lake = 0;
+    for (let i = 1; i < N; i++) { const p = gcPoint(a, b, i / N), c = waterAt(p.lat, p.lon); if (c === 1) sea++; else if (c === 2) lake++; }
+    const near = pt => {
+      if (waterAt(pt.lat, pt.lon)) return true;
+      for (const km of [20, 40, 60]) for (let br = 0; br < 360; br += 45) {
+        const d = km / 6371, la = pt.lat * D2R, lo = pt.lon * D2R, b2 = br * D2R;
+        const lat = Math.asin(Math.sin(la) * Math.cos(d) + Math.cos(la) * Math.sin(d) * Math.cos(b2));
+        const lon = lo + Math.atan2(Math.sin(b2) * Math.sin(d) * Math.cos(la), Math.cos(d) - Math.sin(la) * Math.sin(lat));
+        if (waterAt(lat / D2R, lon / D2R)) return true;
+      }
+      return false;
+    };
+    const out = { frac: (sea + lake) / (N - 1), sea: sea / (N - 1), lake: lake / (N - 1), coastA: near(a), coastB: near(b) };
+    pathCache.set(k, out);
+    if (pathCache.size > 20000) pathCache.clear();
+    return out;
+  }
+
   const DUCT_SEASON = [0.25, 0.25, 0.35, 0.5, 0.75, 0.9, 1, 1, 0.95, 0.8, 0.5, 0.3]; // northern hemisphere, Jan..Dec
   /* chance of a tropospheric duct or strong inversion carrying the path this hour, and the loss while it lasts.
    * Ducts trap UHF more readily than VHF (a 6 m wave needs a very thick duct), favour summer and autumn nights
    * and mornings, and rarely stay unbroken past ~1,000 km over land. */
-  function duct(dKm, fMHz, cond, mid) {
+  /* Over water: warm air over cooler sea or lake water makes ducts far more often, they last through the day,
+   * and they hold together much farther (Gulf of Mexico, Great Lakes, California coast openings). A station
+   * well inland couples into a water duct less readily than one on the shore. */
+  function duct(dKm, fMHz, cond, mid, wp) {
     if (dKm < 80) return null;
+    const w = wp ? wp.frac : 0;
+    const coastal = wp ? ((wp.coastA ? 1 : 0.5) * (wp.coastB ? 1 : 0.5)) : 1;
     const m = (cond.month ?? 7) - 1, season = mid.lat >= 0 ? DUCT_SEASON[m] : DUCT_SEASON[(m + 6) % 12];
-    const diurnal = 0.35 + 0.65 * nightness(localHour(mid, cond));
+    const night = nightness(localHour(mid, cond));
+    const diurnal = (1 - w) * (0.35 + 0.65 * night) + w * (0.7 + 0.3 * night);
     const fF = Math.min(1.4, Math.max(0.15, 0.15 + 1.25 * Math.log10(fMHz / 50) / Math.log10(440 / 50)));
-    const dist = Math.exp(-Math.max(0, dKm - 500) / 800);
-    const p = Math.min(0.5, 0.1 * season * diurnal * fF * dist);
-    const gamma = fMHz < 100 ? 0.06 : fMHz < 300 ? 0.03 : 0.02;   // dB/km leaking out of the duct
-    const loss = 32.45 + 20 * Math.log10(fMHz) + 20 * Math.log10(dKm) + 15 + gamma * dKm;   // + coupling into and out of the duct
-    return { p, loss };
+    // a water duct holds together to ~1,500 km and then thins out; very long ones (California-Hawaii) are rare events
+    const reach = 500 + 1000 * w, decay = 800 + 400 * w;
+    const dist = Math.exp(-Math.max(0, dKm - reach) / decay);
+    const waterBoost = 1 + 2 * w * (w > 0.15 ? coastal : 0.3);
+    const p = Math.min(0.5, 0.1 * season * diurnal * fF * dist * waterBoost);
+    const gamma = (fMHz < 100 ? 0.06 : fMHz < 300 ? 0.03 : 0.02) * (1 - 0.6 * w);   // dB/km leaking out of the duct
+    const coupling = 15 - 3 * w * coastal;
+    const loss = 32.45 + 20 * Math.log10(fMHz) + 20 * Math.log10(dKm) + coupling + gamma * dKm;
+    return { p, loss, water: w };
   }
 
   function losCore(dKm, fMHz, h1, h2, cond, prof) {
@@ -372,7 +426,7 @@
     const scatter = lSc < lDiff;
     // troposcatter fades more from hour to hour than a diffracted signal does
     const sigma = scatter ? Math.max(8, terr ? 6 : T.sigma) : (terr ? 6 : T.sigma);
-    return { fspl, dLos, a, lDiff, lSc, lBase, terrain, sigma, scatter: scatter && dk > 50, theta, N0, terr, duct: duct(dk, fMHz, cond, mid) };
+    return { fspl, dLos, a, lDiff, lSc, lBase, terrain, sigma, scatter: scatter && dk > 50, theta, N0, terr, duct: duct(dk, fMHz, cond, mid, cond.water) };
   }
   function clutterLoss(st, c) {
     const hc = HS.data.CLUTTER[st.noise] ?? 6;
@@ -381,7 +435,7 @@
   }
   // signal for a VHF/UHF path at distance dKm (lets the chart sweep distance with the same stations)
   function losBudget(tx, rx, txC, rxC, dKm, brg, back, cond, prof) {
-    if (tx.loc && rx.loc) cond = { ...cond, mid: gcPoint(tx.loc, rx.loc, 0.5) };
+    if (tx.loc && rx.loc) cond = { ...cond, mid: gcPoint(tx.loc, rx.loc, 0.5), water: dKm >= 80 ? pathWater(tx.loc, rx.loc) : null };
     const FT = 0.3048;
     let h1, h2, L;
     const dm = Math.max(dKm, 0.05) * 1000, aeM = AE * 1000;
@@ -415,7 +469,7 @@
     const sig = txC.perpDbm + gt - loss + gr - rxC.totalLoss;
     const los = L.terr ? L.terr.clear : dKm <= L.dLos;
     // while a duct is up the antennas still couple through local clutter and polarization
-    const dc = L.duct && L.duct.p > 0.001 ? (() => { const sd = txC.perpDbm + gt - (L.duct.loss + clutter + polLoss) + gr - rxC.totalLoss; return { p: L.duct.p, sig: sd, snr: sd - rxC.noiseDbm }; })() : null;
+    const dc = L.duct && L.duct.p > 0.001 ? (() => { const sd = txC.perpDbm + gt - (L.duct.loss + clutter + polLoss) + gr - rxC.totalLoss; return { p: L.duct.p, sig: sd, snr: sd - rxC.noiseDbm, water: L.duct.water }; })() : null;
     return { ...L, h1, h2, el: elT, gt, gr, polLoss, clutter, loss, sig, snr: sig - rxC.noiseDbm, los, ductC: dc };
   }
 
@@ -431,7 +485,7 @@
         const norm = normCdf((b.snr - md.snr) / b.sigma), dd = b.ductC ? b.ductC.p * normCdf((b.ductC.snr - md.snr) / 6) : 0;
         rel[k] = 1 - (1 - norm) * (1 - dd);
       });
-      const ductInfo = b.ductC && b.ductC.snr > b.snr + 3 ? { ductChance: b.ductC.p, ductSig: b.ductC.sig, ductSnr: b.ductC.snr, ductS: sMeter(b.ductC.sig, true) } : {};
+      const ductInfo = b.ductC && b.ductC.snr > b.snr + 3 ? { ductChance: b.ductC.p, ductSig: b.ductC.sig, ductSnr: b.ductC.snr, ductS: sMeter(b.ductC.sig, true), ductWater: b.ductC.water } : {};
       return { km: db.km, brg: db.brg, back, ok: true, vu: true, hops: 0, h: 0, ...b, ...ductInfo, s: sMeter(b.sig, true), rel };
     }
     const { db, modes } = skyModes(tx.loc, rx.loc, f, cond);
@@ -460,5 +514,5 @@
     return { km: db.km, brg: db.brg, back, ok: true, ...best, pOpen: pOpenAny, pOpenBest: best.pOpen, paths: cands.length, s: sMeter(best.sig, f > 30), rel, esChance: 1 - cands.filter(c => c.mode === 'Es').reduce((q, c) => q * (1 - c.pOpen), 1), ductChance: (cands.find(c => c.mode === 'Duct') || {}).pOpen || 0 };
   }
 
-  HS.prop = { refractivity, duct, esStrength, esChance, esModes, gridToLatLon, latLonToGrid, distBearing, gcPoint, skyModes, chain, link, sMeter, layer, swrOf, losCore, losBudget, bullington, smoothFit, reverseProfile, AE };
+  HS.prop = { waterAt, pathWater, refractivity, duct, esStrength, esChance, esModes, gridToLatLon, latLonToGrid, distBearing, gcPoint, skyModes, chain, link, sMeter, layer, swrOf, losCore, losBudget, bullington, smoothFit, reverseProfile, AE };
 })(typeof window !== 'undefined' ? window : globalThis);
