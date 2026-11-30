@@ -40,6 +40,7 @@
   let S;
   try { S = JSON.parse(localStorage.getItem(KEY)); } catch (e) { S = null; }
   if (!S || !S.home || !S.home.hf || !S.remotes) S = defaults();
+  S.sig = S.sig || { range: { hf: 4800, vu: 160 }, ref: { hf: null, vu: null }, el: 'auto' };
   const save = () => { try { localStorage.setItem(KEY, JSON.stringify(S, (k, v) => k === 'loc' ? undefined : v)); } catch (e) { /* storage is optional */ } };
 
   const grp = () => D.BANDS[S.band].group;
@@ -275,7 +276,7 @@
   });
 
   /* ---------- compute + render ---------- */
-  let view3d, globe, view = 'antenna', timer = null, last = null;
+  let view3d, globe, sigmap, view = 'antenna', timer = null, last = null;
   function compute(fast) {
     clearTimeout(timer);
     const run = () => doCompute();
@@ -316,7 +317,8 @@
     }
     last = { cond, ch, res, A: A_, vu };
     last.coverage = vu && S.coverage && view === 'map' ? coverage() : null;
-    renderSystem(); renderCards(); renderViews(); renderPlots(); renderProfile(); renderCaveats();
+    last.signal = view === 'signal' ? signalGrid() : null;
+    renderSystem(); renderCards(); renderViews(); renderSignal(); renderPlots(); renderProfile(); renderCaveats();
     const ts = TR.status();
     $('#busy').hidden = !(realTerrain() && ts.loading);
     $('#busy').textContent = 'Loading elevation data…';
@@ -553,6 +555,122 @@
     covCache.set(key, out);
     return out;
   }
+  /* ---------- signal map: your signal everywhere, as heard by a reference station ---------- */
+  const sigCache = new Map();
+  const sigRef = () => byId(S.sig.ref[grp()]) && groupRemotes().includes(byId(S.sig.ref[grp()])) ? byId(S.sig.ref[grp()]) : (byId(focusId()) || groupRemotes()[0]);
+  function signalGrid(alt) {
+    const ref = sigRef(); if (!ref) return null;
+    const home = alt ? alt.st : S.home;
+    const hc = alt ? alt.chain : last.ch.home, rc = last.ch[ref.id] || P.chain(ref, S.band), cond = last.cond, vu = last.vu;
+    const R = S.sig.range[grp()], NR = 90, NSt = vu ? 60 : 70, req = D.MODES[S.mode].snr;
+    const key = JSON.stringify([home.grid, home[grp()], home.radio, home.noise, home.ground, ref.id, ref[grp()], ref.radio, ref.noise, ref.ground, S.band, S.mode, S.terrain, R, vu ? 0 : [cond.hour, cond.month, cond.ssn]]);
+    if (sigCache.has(key)) return sigCache.get(key);
+    let grid = null, real = false;
+    if (vu && realTerrain() && !terrainDown()) {
+      const pts = [];
+      for (let i = 0; i < NR; i++) for (let k = 0; k <= NSt; k += 4) pts.push(TR.dest(S.home.loc, i * 360 / NR, R * k / NSt));
+      if (!want(pts)) return { loading: true, ref };
+      grid = [];
+      for (let i = 0; i < NR; i++) { const pr = profileAlong(S.home.loc, i * 360 / NR, R, NSt); if (!pr) return { loading: true, ref }; grid.push(pr); }
+      real = true;
+    }
+    const n = NR * NSt, sig = new Float32Array(n).fill(NaN), ok = new Uint8Array(n), info = new Array(n);
+    for (let i = 0; i < NR; i++) {
+      const brg = i * 360 / NR;
+      for (let k = 0; k < NSt; k++) {
+        const km = R * (k + 0.5) / NSt, idx = i * NSt + k;
+        if (vu) {
+          const sp = grid && k >= 1 ? sub(grid[i], k + 1) : null;
+          const L = P.losBudget(home, ref, hc, rc, km, brg, (brg + 180) % 360, cond, sp);
+          sig[idx] = L.sig; ok[idx] = L.snr >= req ? 1 : 0;
+          info[idx] = { vu: true, snr: L.snr, sig: L.sig, gt: L.gt, el: L.el, los: L.los, rel: normCdf((L.snr - req) / L.sigma) };
+        } else {
+          const L = P.link({ ...home, loc: S.home.loc }, { ...ref, loc: TR.dest(S.home.loc, brg, km) }, null, cond, hc, rc);
+          if (L.ok && L.pOpen >= 0.5) { sig[idx] = L.sig; ok[idx] = L.snr >= req ? 1 : 0; }
+          info[idx] = L.ok ? { hops: L.hops, el: L.el, muf: L.muf, gt: L.gt, snr: L.snr, sig: L.sig, pOpen: L.pOpen, rel: L.rel[S.mode] } : { closed: true };
+        }
+      }
+    }
+    const out = { radials: NR, steps: NSt, sig, ok, info, R, ref, real };
+    sigCache.set(key, out);
+    if (sigCache.size > 30) sigCache.delete(sigCache.keys().next().value);
+    return out;
+  }
+  function sigControls() {
+    const g = grp();
+    const ranges = g === 'vu' ? [[40, '25 mi'], [80, '50 mi'], [160, '100 mi'], [240, '150 mi']] : [[1600, '1,000 mi'], [3200, '2,000 mi'], [4800, '3,000 mi'], [8000, '5,000 mi'], [12800, '8,000 mi'], [20000, 'Whole world']];
+    if (!ranges.some(r => r[0] === S.sig.range[g])) S.sig.range[g] = ranges[g === 'vu' ? 2 : 2][0];
+    $('#sigRange').innerHTML = ranges.map(([v, l]) => `<option value="${v}" ${v === S.sig.range[g] ? 'selected' : ''}>${l}</option>`).join('');
+    const ref = sigRef();
+    $('#sigRef').innerHTML = groupRemotes().map(r => `<option value="${r.id}" ${ref && r.id === ref.id ? 'selected' : ''}>A station like ${esc(r.name)}</option>`).join('');
+    $('#sigShow').innerHTML = `<option value="signal">Signal strength</option><option value="diff" ${S.sig.show === 'diff' && last.A ? 'selected' : ''} ${last.A ? '' : 'disabled'}>Change vs setup A${last.A ? '' : ' (save A first)'}</option>`;
+    const els = ['auto', 0, 5, 10, 15, 20, 30, 45, 60, 75];
+    $('#sigEl').innerHTML = els.map(e => `<option value="${e}" ${String(e) === String(S.sig.el) ? 'selected' : ''}>${e === 'auto' ? 'Auto angle' : e + '° up'}</option>`).join('');
+  }
+  $('#sigRange').addEventListener('change', e => { S.sig.range[grp()] = +e.target.value; compute(true); });
+  $('#sigRef').addEventListener('change', e => { S.sig.ref[grp()] = e.target.value; compute(true); });
+  $('#sigShow').addEventListener('change', e => { S.sig.show = e.target.value; compute(true); });
+  $('#sigEl').addEventListener('change', e => { S.sig.el = e.target.value === 'auto' ? 'auto' : +e.target.value; compute(true); });
+
+  function renderSignal() {
+    if (!sigmap || view !== 'signal') return;
+    sigControls();
+    const G = last.signal, hc = last.ch.home, vu = last.vu;
+    // the azimuth cut is taken at the angle the selected station's path needs (or the pattern peak)
+    let el = S.sig.el;
+    if (el === 'auto') {
+      // the one-hop takeoff angle for half the map's range (capped at a 3,000 km hop): where most of the map is reached
+      const d = Math.min(S.sig.range[grp()] / 2, 3000), th = d / (2 * 6371), h = 300;
+      el = vu ? 0 : Math.max(3, Math.round(Math.atan((Math.cos(th) - 6371 / (6371 + h)) / Math.sin(th)) * 180 / Math.PI));
+    }
+    const showDiff = S.sig.show === 'diff' && last.A && G && !G.loading;
+    let diff = null, GA = null;
+    if (showDiff) {
+      GA = signalGrid({ st: { ...last.A.st, loc: S.home.loc }, chain: last.A.chain });
+      if (GA && !GA.loading) {
+        diff = new Float32Array(G.sig.length);
+        for (let i = 0; i < diff.length; i++) {
+          const now = isFinite(G.sig[i]) && G.ok[i], was = isFinite(GA.sig[i]) && GA.ok[i];
+          diff[i] = now && was ? G.sig[i] - GA.sig[i] : now ? 99 : was ? -99 : NaN;
+        }
+      }
+    }
+    const legend = $('#sigLegend');
+    legend.hidden = false;
+    if (!G || G.loading) {
+      legend.innerHTML = G ? 'Loading elevation data for the signal map…' : 'Add a station on this band to use as the receiver.';
+    } else {
+      const head = `<div>Your ${esc(D.BANDS[S.band].label)} signal as heard by a station like ${esc(G.ref.name)}${vu ? (G.real ? ', over real terrain' : ', smooth earth') : `, ${String(S.hour).padStart(2, '0')}:00Z`}</div>`;
+      legend.innerHTML = head + (diff
+        ? `<div>Change from setup A, where ${esc(D.MODES[S.mode].label)} works in both</div><div class="bar" style="background:${HS.signalmap.DIFF_CSS}"></div><div class="ticks"><span>10 dB weaker</span><span>same</span><span>10 dB stronger</span></div>
+           <div class="sw"><span>Full blue or red: reachable with only one of the two setups</span></div>`
+        : `<div class="bar" style="background:${HS.signalmap.RAMP_CSS}"></div><div class="ticks"><span>S1</span><span>S5</span><span>S9</span><span>S9+20</span></div>
+           <div class="sw"><span><i style="background:${HS.signalmap.WEAK};outline:1px solid rgba(255,255,255,0.25)"></i>Heard, too weak for ${esc(D.MODES[S.mode].label)}</span>${vu ? '' : '<span>Empty: band skips or is closed</span>'}</div>`)
+        + `<div class="sw"><span><span class="pl"></span>Your pattern at ${el}°</span>${last.A ? '<span><span class="pl a"></span>Setup A</span>' : ''}</div>`;
+    }
+    const fmtDb = v => (v >= 0 ? '+' : '−') + Math.abs(v).toFixed(1);
+    sigmap.update({
+      center: S.home.loc, maxKm: S.sig.range[grp()], vu, homeColor: colorOf(S.home),
+      cells: G && !G.loading ? G : null, diff,
+      pattern: { pat: hc.ana.pat, patA: last.A ? last.A.chain.ana.pat : null, el },
+      stations: groupRemotes().map(r => ({ loc: r.loc || locOf(r), name: r.name, color: colorOf(r) })),
+      describe(i, k, brg, km) {
+        const c = G && G.info && G.info[i * G.steps + k];
+        let h = `<b>${mi(km)} mi at ${Math.round(brg)}° ${compass(brg)}</b><br>`;
+        if (diff) {
+          const ca = GA.info[i * G.steps + k], dv = diff[i * G.steps + k];
+          const line = (lab, x) => !x || x.closed || (!x.vu && x.pOpen < 0.5) ? `${lab}: band closed or skips` : `${lab}: ${P.sMeter(x.sig, vu)}, SNR ${fmtDb(x.snr)} dB, gain ${fmtDb(x.gt)} dBi`;
+          return h + line('Now', c) + '<br>' + line('Setup A', ca) + (isFinite(dv) && Math.abs(dv) < 90 ? `<br><b>${fmtDb(dv)} dB</b> vs A` : '');
+        }
+        if (!c) return h;
+        if (c.closed) return h + 'Too close for a sky-wave hop';
+        if (c.vu) return h + `${c.los ? 'Line of sight' : 'Beyond line of sight'}<br>Your antenna ${fmtDb(c.gt)} dBi that way<br>${P.sMeter(c.sig, true)} · SNR ${fmtDb(c.snr)} dB<br>${D.MODES[S.mode].label}: ${Math.round(c.rel * 100)}% chance`;
+        if (c.pOpen < 0.5) return h + `${c.hops} hop${c.hops > 1 ? 's' : ''} at ${Math.round(c.el)}°, but the band skips here (MUF ${c.muf.toFixed(1)} MHz)`;
+        return h + `${c.hops} hop${c.hops > 1 ? 's' : ''} · takeoff ${Math.round(c.el)}° · MUF ${c.muf.toFixed(1)} MHz<br>Your antenna ${fmtDb(c.gt)} dBi at that angle<br>${P.sMeter(c.sig)} · SNR ${fmtDb(c.snr)} dB<br>${D.MODES[S.mode].label}: ${Math.round(c.rel * 100)}% chance`;
+      }
+    });
+  }
+
   $('#covBtn').addEventListener('click', () => {
     S.coverage = !S.coverage;
     $('#covBtn').setAttribute('aria-pressed', S.coverage);
@@ -575,23 +693,26 @@
   document.querySelectorAll('.vt[data-view]').forEach(b => b.addEventListener('click', () => {
     view = b.dataset.view;
     document.querySelectorAll('.vt[data-view]').forEach(x => { x.classList.toggle('active', x === b); x.setAttribute('aria-selected', x === b); });
-    $('#view-antenna').hidden = view !== 'antenna'; $('#view-map').hidden = view !== 'map';
+    $('#view-antenna').hidden = view !== 'antenna'; $('#view-map').hidden = view !== 'map'; $('#view-signal').hidden = view !== 'signal';
+    $('#sigControls').hidden = view !== 'signal'; $('#sigLegend').hidden = view !== 'signal';
     $('#gainLegend').hidden = view !== 'antenna';
     $('#covBtn').hidden = !(view === 'map' && grp() === 'vu');
     $('#covLegend').hidden = true;
     if (view === 'map' && S.coverage) compute(true);
-    $('#viewHint').textContent = view === 'antenna' ? 'Drag to orbit · scroll to zoom' : (grp() === 'vu' ? 'Drag to spin · scroll to zoom · dashed ring: your radio horizon' : 'Drag to spin · ionosphere height shown 3× · day/night from the hour');
-    (view === 'antenna' ? view3d : globe)?.resize();
+    $('#viewHint').textContent = view === 'antenna' ? 'Drag to orbit · scroll to zoom' : view === 'signal' ? 'Hover for the prediction at any spot' : (grp() === 'vu' ? 'Drag to spin · scroll to zoom · dashed ring: your radio horizon' : 'Drag to spin · ionosphere height shown 3× · day/night from the hour');
+    (view === 'antenna' ? view3d : view === 'map' ? globe : sigmap)?.resize();
+    if (view === 'signal') compute(true);
   }));
 
   initTop(); renderTabs(); renderForm();
   try {
     view3d = HS.view3d.init($('#view-antenna'));
     globe = HS.globe.init($('#view-map'));
+    sigmap = HS.signalmap.init($('#view-signal'));
   } catch (e) {
     $('#canvasWrap').innerHTML = '<p class="warn" style="margin:16px">The 3D view needs WebGL, which is turned off in this browser. The predictions below still work.</p>';
   }
   compute();
   requestAnimationFrame(() => { view3d && view3d.resize(); globe && globe.resize(); });
-  new ResizeObserver(() => { view3d && view3d.resize(); globe && globe.resize(); }).observe($('#canvasWrap'));
+  new ResizeObserver(() => { view3d && view3d.resize(); globe && globe.resize(); sigmap && view === 'signal' && sigmap.resize(); }).observe($('#canvasWrap'));
 })();

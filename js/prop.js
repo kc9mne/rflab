@@ -341,21 +341,23 @@
     }
     const { db, modes } = skyModes(tx.loc, rx.loc, f, cond);
     const back = distBearing(rx.loc, tx.loc).brg;
-    let best = null;
-    modes.forEach(m => {
+    // several hop paths can carry the signal at once: pick the one most likely to deliver it,
+    // and count the band open if any of them is open
+    const cands = modes.map(m => {
       const gt = HS.nec.lookup(txC.ana.pat, db.brg, m.el);
       const gr = HS.nec.lookup(rxC.ana.pat, back, m.el);
       const sig = txC.perpDbm + gt - m.loss + gr - rxC.totalLoss;
-      const snr = sig - rxC.noiseDbm;
-      const cand = { ...m, gt, gr, sig, snr };
-      if (!best || cand.snr + 10 * Math.log10(Math.max(cand.pOpen, 1e-4)) > best.snr + 10 * Math.log10(Math.max(best.pOpen, 1e-4))) best = cand;
+      return { ...m, gt, gr, sig, snr: sig - rxC.noiseDbm };
     });
+    let best = null;
+    cands.forEach(c => { c.score = c.pOpen * normCdf(c.snr / 7); if (!best || c.score > best.score) best = c; });
     if (!best || !txC.watts) return { km: db.km, brg: db.brg, back, ok: false, reason: !txC.watts ? 'Radio cannot transmit on this band' : 'Too close for a sky-wave hop', rel: {} };
     const rel = {};
     Object.entries(HS.data.MODES).forEach(([k, md]) => {
-      rel[k] = best.pOpen * normCdf((best.snr - md.snr) / 7);
+      rel[k] = 1 - cands.reduce((q, c) => q * (1 - c.pOpen * normCdf((c.snr - md.snr) / 7)), 1);
     });
-    return { km: db.km, brg: db.brg, back, ok: true, ...best, s: sMeter(best.sig), rel };
+    const pOpenAny = 1 - cands.reduce((q, c) => q * (1 - c.pOpen), 1);
+    return { km: db.km, brg: db.brg, back, ok: true, ...best, pOpen: pOpenAny, pOpenBest: best.pOpen, paths: cands.length, s: sMeter(best.sig), rel };
   }
 
   HS.prop = { gridToLatLon, latLonToGrid, distBearing, gcPoint, skyModes, chain, link, sMeter, layer, swrOf, losCore, losBudget, bullington, smoothFit, reverseProfile, AE };

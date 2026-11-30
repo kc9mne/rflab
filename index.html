@@ -46,16 +46,25 @@
     <div class="viewport">
       <div class="view-tabs" role="tablist">
         <button type="button" role="tab" class="vt active" data-view="antenna" aria-selected="true">Antenna pattern</button>
+        <button type="button" role="tab" class="vt" data-view="signal" aria-selected="false">Signal map</button>
         <button type="button" role="tab" class="vt" data-view="map" aria-selected="false">Coverage map</button>
         <button type="button" class="vt cov-btn" id="covBtn" aria-pressed="false" hidden>Show coverage</button>
+        <div class="sig-controls" id="sigControls" hidden>
+          <label><span>Show</span><select id="sigShow"></select></label>
+          <label><span>Range</span><select id="sigRange"></select></label>
+          <label><span>Heard by</span><select id="sigRef"></select></label>
+          <label><span>Pattern at</span><select id="sigEl"></select></label>
+        </div>
         <span class="view-hint" id="viewHint">Drag to orbit · scroll to zoom</span>
         <span class="busy" id="busy" hidden>Solving antenna…</span>
       </div>
       <div class="canvas-wrap" id="canvasWrap">
         <div id="view-antenna" class="view"></div>
+        <div id="view-signal" class="view" hidden></div>
         <div id="view-map" class="view" hidden></div>
         <div class="legend-gain" id="gainLegend"></div>
         <div class="legend-cov" id="covLegend" hidden></div>
+        <div class="legend-sig" id="sigLegend" hidden></div>
       </div>
     </div>
 
@@ -108,6 +117,7 @@
 <script src="js/terrain.js"></script>
 <script src="js/view3d.js"></script>
 <script src="js/globe.js"></script>
+<script src="js/signalmap.js"></script>
 <script src="js/plots.js"></script>
 <script src="js/app.js"></script>
 </body>

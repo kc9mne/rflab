@@ -214,3 +214,19 @@ button, select, input { font: inherit; color: inherit; }
 .plot .mast { stroke: var(--ink); stroke-width: 2; }
 .credit { border-left: 3px solid var(--accent); padding-left: 8px; }
 .credit a { color: var(--accent); }
+
+/* ---- signal map ---- */
+.sig-controls { display: flex; flex-wrap: wrap; gap: 6px 12px; align-items: center; margin-left: 8px; }
+.sig-controls label { display: flex; align-items: center; gap: 6px; color: var(--scope-ink); font-size: 12px; }
+.sig-controls span { opacity: 0.7; }
+.sig-controls select { background: rgba(255,255,255,0.08); color: var(--scope-ink); border: 1px solid rgba(255,255,255,0.18); border-radius: 6px; padding: 3px 6px; font-size: 12px; max-width: 13em; }
+.sig-controls select option { color: #15202b; background: #fff; }
+.legend-sig { position: absolute; left: 12px; bottom: 12px; display: grid; gap: 5px; color: var(--scope-ink); font-size: 11.5px; font-family: var(--font-mono);
+  background: rgba(7, 13, 19, 0.78); padding: 8px 10px; border-radius: 6px; pointer-events: none; max-width: min(300px, calc(100% - 24px)); }
+.legend-sig .sw { display: flex; flex-wrap: wrap; gap: 3px 10px; }
+.legend-sig i { display: inline-block; width: 11px; height: 11px; border-radius: 2px; margin-right: 5px; vertical-align: -1px; }
+.legend-sig .pl { display: inline-block; width: 18px; height: 0; border-top: 2px solid #fff; margin-right: 6px; vertical-align: 3px; }
+.legend-sig .pl.a { border-top: 2px dashed rgba(220,230,240,0.8); }
+@media (max-width: 700px) { .legend-sig { position: static; margin: 8px; max-width: none; } }
+.legend-sig .bar { height: 10px; border-radius: 3px; width: 100%; min-width: 220px; }
+.legend-sig .ticks { display: flex; justify-content: space-between; opacity: 0.8; }
