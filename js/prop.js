@@ -160,7 +160,9 @@
     if (!maxW) warn.push(`${radio.name} does not cover ${band.label}.`);
     const antLoss = ana.extraLoss || 0;
     if (antLoss) warn.push(`A rubber duck throws away about ${antLoss} dB on ${band.label} compared with a full-size antenna.`);
-    const totalLoss = lineLoss + M.loss + tunerLoss + antLoss;
+    // a repeater's duplexer sits between radio and feedline on both transmit and receive
+    const dupLoss = st.kind === 'repeater' ? ((D.DUPLEX[st.duplexer] || D.DUPLEX.cavity).loss) : 0;
+    const totalLoss = lineLoss + M.loss + tunerLoss + antLoss + dupLoss;
     const ptxDbm = watts ? 10 * Math.log10(watts * 1000) : -Infinity;
     // noise at the receiver input (2500 Hz)
     const N = D.NOISE[st.noise];
@@ -170,7 +172,7 @@
     const nInt = -174 + 34 + radio.nf;
     const nTot = 10 * Math.log10(Math.pow(10, nExt / 10) + Math.pow(10, nInt / 10));
     return {
-      band, radio, watts, ana, z, hAnt, antLoss, sys, zAntenna: ana.sol.zAntenna, match: M, coax, swrAnt50, swrLine, swrRadio,
+      band, radio, watts, ana, z, hAnt, antLoss, dupLoss, sys, zAntenna: ana.sol.zAntenna, match: M, coax, swrAnt50, swrLine, swrRadio,
       matchedLoss: ml, lineLoss, mismatchLoss: lineLoss - ml, tuner, tunerLoss, totalLoss,
       ptxDbm, perpDbm: ptxDbm - totalLoss, nExt, nInt, noiseDbm: nTot, warn
     };

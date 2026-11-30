@@ -68,7 +68,9 @@
     ic9700:  { name: 'Icom IC-9700',      power: { '2m': 100, '70cm': 75 }, atu: 0, nf: 6 },
     ic2730a: { name: 'Icom IC-2730A',     power: { '2m': 50, '70cm': 50 }, atu: 0, nf: 8 },
     uv5r:    { name: 'Baofeng UV-5R',     power: { '2m': 4, '70cm': 4 }, atu: 0, nf: 10 },
-    at878:   { name: 'AnyTone AT-D878UV Plus', power: { '2m': 7, '70cm': 6 }, atu: 0, nf: 9 }
+    at878:   { name: 'AnyTone AT-D878UV Plus', power: { '2m': 7, '70cm': 6 }, atu: 0, nf: 9 },
+    // a generic repeater: commercial-grade receiver and a continuous-duty transmitter
+    rpt:     { name: 'Repeater (generic)', power: { '2m': 100, '70cm': 100 }, atu: 0, nf: 5, repeater: true }
   };
 
   // every HF rig here covers 40 m through 10 m at the power listed for 20 m
@@ -92,6 +94,14 @@
     fm:  { label: 'FM',  snr: 12 }   // ~12 dB SINAD in a 16 kHz channel, referred to 2500 Hz
   };
 
+  // how a repeater shares one antenna between its transmitter and receiver
+  const DUPLEX = {
+    cavity: { name: 'Band-pass/reject cavity duplexer', loss: 1.5 },
+    notch:  { name: 'Compact notch duplexer', loss: 1.0 },
+    split:  { name: 'Separate TX and RX antennas', loss: 0 }
+  };
+  const RPT_OFFSET = { '2m': '600 kHz', '70cm': '5 MHz' };
+
   // VHF/UHF: how much the ground between stations departs from smooth earth
   const TERRAIN = {
     real:     { label: 'Real elevation data',      loss: 0,  sigma: 6 },
@@ -114,5 +124,5 @@
     return (c.k1 * Math.sqrt(fMHz) + c.k2 * fMHz) * ft / 100;
   }
 
-  HS.data = { BANDS, GROUNDS, COAX, MATCH, RADIOS, NOISE, MODES, SOLAR, TERRAIN, CLUTTER, coaxLoss };
+  HS.data = { BANDS, GROUNDS, COAX, MATCH, RADIOS, NOISE, MODES, SOLAR, TERRAIN, CLUTTER, DUPLEX, RPT_OFFSET, coaxLoss };
 })(typeof window !== 'undefined' ? window : globalThis);

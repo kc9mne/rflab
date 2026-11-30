@@ -77,16 +77,24 @@
       mark(d.home.loc, d.home.color, true);
       label(xyz(d.home.loc.lat, d.home.loc.lon, 1.01), `<b>${d.home.name}</b> ${d.home.grid}`, d.home.color);
 
+      (d.repeaters || []).forEach(R => {
+        const sz = Math.max(ms, 0.03);
+        const m = new T.Mesh(new T.ConeGeometry(0.014 * sz, 0.04 * sz, 4), new T.MeshBasicMaterial({ color: R.color }));
+        m.position.copy(xyz(R.loc.lat, R.loc.lon, 1.003 + 0.02 * sz));
+        m.quaternion.setFromUnitVectors(new T.Vector3(0, 1, 0), m.position.clone().normalize());
+        dyn.add(m);
+        label(xyz(R.loc.lat, R.loc.lon, 1.01), `<b>${R.name}</b> (repeater)`, R.color);
+      });
       d.links.forEach(L => {
         mark(L.st.loc, L.color);
         label(xyz(L.st.loc.lat, L.st.loc.lon, 1.01), `<b>${L.st.name}</b> ${L.text}`, L.color);
         if (!L.link.ok) return;
         if (L.link.vu) {
-          // line of sight: a ground-level path, solid inside the radio horizon
-          const pts = [];
-          for (let k = 0; k <= 60; k++) { const p = HS.prop.gcPoint(d.home.loc, L.st.loc, k / 60); pts.push(xyz(p.lat, p.lon, 1.0012)); }
+          // line of sight: a ground-level path (through the repeater when one is in use)
+          const pts = [], legs = L.via ? [[d.home.loc, L.via], [L.via, L.st.loc]] : [[d.home.loc, L.st.loc]];
+          legs.forEach(([a, b], li) => { for (let k = li ? 1 : 0; k <= 60; k++) { const p = HS.prop.gcPoint(a, b, k / 60); pts.push(xyz(p.lat, p.lon, 1.0012)); } });
           const w = (L.selected ? 0.0016 : 0.001) * Math.max(0.03, Math.min(1, d.span / 4000));
-          dyn.add(new T.Mesh(new T.TubeGeometry(new T.CatmullRomCurve3(pts), 60, w, 6, false),
+          dyn.add(new T.Mesh(new T.TubeGeometry(new T.CatmullRomCurve3(pts), pts.length, w, 6, false),
             new T.MeshBasicMaterial({ color: new T.Color(L.color), transparent: true, opacity: 0.25 + 0.75 * L.rel })));
           return;
         }

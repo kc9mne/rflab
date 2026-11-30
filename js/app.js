@@ -34,12 +34,21 @@
         stn('v3', 'Club station', 'EN50bk', 'ic9700', 'rural', hfDefault(), sysOf(ant('yagi', { height: 50, dir: 85, elements: 5, pol: 'h' }), 'lmr400', 100, 'hairpin', 100)),
         stn('v4', 'Tower station', 'EM69aq', 'ts2000', 'rural', hfDefault(), sysOf(ant('collinear', { height: 100, sections: 3 }), 'ldf5', 130, 'ideal', 100))
       ],
+      repeaters: [rptDefault('p1', 'County repeater', 'EN50ip', '2m', '146.940', '−', '103.5', 150, 4, 'ldf5', 180, 50),
+        rptDefault('p2', 'UHF repeater', 'EN50qk', '70cm', '444.250', '+', '107.2', 120, 4, 'ldf4', 140, 40)],
+      via: { '2m': 'p1', '70cm': 'none' },
       pinA: null
     };
+  }
+  function rptDefault(id, name, grid, band, freq, offset, tone, towerFt, sections, coax, coaxFt, watts) {
+    return stn(id, name, grid, 'rpt', 'rural', hfDefault(), sysOf(ant('collinear', { height: towerFt, sections }), coax, coaxFt, 'ideal', watts),
+      { kind: 'repeater', band, freq, offset, tone, duplexer: 'cavity' });
   }
   let S;
   try { S = JSON.parse(localStorage.getItem(KEY)); } catch (e) { S = null; }
   if (!S || !S.home || !S.home.hf || !S.remotes) S = defaults();
+  if (!S.repeaters) { S.repeaters = defaults().repeaters; S.via = { '2m': 'p1', '70cm': 'none' }; }
+  S.via = S.via || { '2m': 'none', '70cm': 'none' };
   S.sig = S.sig || { range: { hf: 4800, vu: 160 }, ref: { hf: null, vu: null }, el: 'auto' };
   const save = () => { try { localStorage.setItem(KEY, JSON.stringify(S, (k, v) => k === 'loc' ? undefined : v)); } catch (e) { /* storage is optional */ } };
 
@@ -48,10 +57,15 @@
   const radioIn = (st, g) => bandsIn(g).some(b => D.RADIOS[st.radio].power[b.id]);
   const groupRemotes = () => S.remotes.filter(r => radioIn(r, grp()));
   const css = getComputedStyle(document.documentElement);
-  const colorOf = st => st.id === 'home' ? css.getPropertyValue('--accent').trim()
+  const colorOf = st => st.kind === 'repeater' ? css.getPropertyValue('--rpt').trim() : st.id === 'home' ? css.getPropertyValue('--accent').trim()
     : css.getPropertyValue('--s' + (1 + (Math.max(0, groupRemotes().indexOf(st)) % 6))).trim();
-  const stations = () => [S.home, ...groupRemotes()];
-  const byId = id => [S.home, ...S.remotes].find(s => s.id === id);
+  const bandRepeaters = () => grp() === 'vu' ? S.repeaters.filter(r => r.band === S.band) : [];
+  const viaRpt = () => { const r = bandRepeaters().find(x => x.id === S.via[S.band]); return r || null; };
+  const RPT_COLOR = '#c9d6e2';
+  const stations = () => [S.home, ...groupRemotes(), ...bandRepeaters()];
+  const byId = id => [S.home, ...S.remotes, ...S.repeaters].find(s => s.id === id);
+  const isRpt = st => st && st.kind === 'repeater';
+  const rptLabel = r => `${r.freq || ''} ${r.offset || ''}${r.tone ? ' · PL ' + r.tone : ''}`.trim();
   const locOf = st => P.gridToLatLon(st.grid) || { lat: 0, lon: 0 };
   const focusId = () => S.focus[grp()];
   const FT = 0.3048;
@@ -94,6 +108,8 @@
     $('#solar').innerHTML = Object.entries(D.SOLAR).map(([k, v]) => `<option value="${k}" ${k === S.solar ? 'selected' : ''}>${v.label}</option>`).join('');
     $('#mode').innerHTML = Object.entries(D.MODES).map(([k, v]) => `<option value="${k}" ${k === S.mode ? 'selected' : ''}>${v.label}</option>`).join('');
     $('#terrain').innerHTML = Object.entries(D.TERRAIN).map(([k, v]) => `<option value="${k}" ${k === S.terrain ? 'selected' : ''}>${v.label}</option>`).join('');
+    $('#via').innerHTML = `<option value="none">Simplex (direct)</option>` + bandRepeaters().map(r => `<option value="${r.id}" ${S.via[S.band] === r.id ? 'selected' : ''}>${esc(r.name)}</option>`).join('');
+    $('#viaWrap').hidden = grp() !== 'vu';
     $('#hour').value = S.hour; $('#hourOut').textContent = String(S.hour).padStart(2, '0') + ':00Z';
     document.querySelectorAll('.hf-only').forEach(e => { e.hidden = grp() !== 'hf'; });
     document.querySelectorAll('.vu-only').forEach(e => { e.hidden = grp() !== 'vu'; });
@@ -103,31 +119,39 @@
   $('#bandSeg').addEventListener('click', e => {
     const b = e.target.closest('button'); if (!b) return;
     const was = grp(); S.band = b.dataset.band;
-    if (grp() !== was) { S.mode = grp() === 'vu' ? 'fm' : 'ssb'; if (!stations().includes(byId(S.sel))) S.sel = 'home'; }
+    if (grp() !== was) S.mode = grp() === 'vu' ? 'fm' : 'ssb';
+    if (!stations().includes(byId(S.sel))) S.sel = 'home';   // e.g. a 2 m repeater while on 70 cm
     initTop(); renderTabs(); renderForm(); compute();
   });
   $('#hour').addEventListener('input', e => { S.hour = +e.target.value; $('#hourOut').textContent = String(S.hour).padStart(2, '0') + ':00Z'; compute(true); });
   $('#month').addEventListener('change', e => { S.month = +e.target.value; compute(); });
   $('#solar').addEventListener('change', e => { S.solar = e.target.value; compute(); });
   $('#mode').addEventListener('change', e => { S.mode = e.target.value; compute(true); });
+  $('#via').addEventListener('change', e => { S.via[S.band] = e.target.value; compute(true); });
   $('#terrain').addEventListener('change', e => { S.terrain = e.target.value; renderForm(); compute(true); });
 
   /* ---------- station tabs + form ---------- */
   function renderTabs() {
     const hidden = S.remotes.length - groupRemotes().length;
     $('#stationTabs').innerHTML = stations().map(st =>
-      `<button type="button" role="tab" class="stab" data-id="${st.id}" aria-selected="${st.id === S.sel}"><span class="dot" style="background:${colorOf(st)}"></span>${esc(st.name)}</button>`).join('') +
+      `<button type="button" role="tab" class="stab${isRpt(st) ? ' rpt' : ''}" data-id="${st.id}" aria-selected="${st.id === S.sel}">${isRpt(st) ? '<span class="rbadge" aria-hidden="true">R</span>' : `<span class="dot" style="background:${colorOf(st)}"></span>`}${esc(st.name)}</button>`).join('') +
       (S.remotes.length < 12 ? `<button type="button" class="stab add" id="addStation">+ Add station</button>` : '') +
+      (grp() === 'vu' && S.repeaters.length < 8 ? `<button type="button" class="stab add" id="addRepeater">+ Add repeater</button>` : '') +
       (hidden ? `<p class="hint tabs-note">${hidden} station${hidden > 1 ? 's' : ''} with ${grp() === 'vu' ? 'HF-only' : 'VHF/UHF-only'} radios hidden on this band.</p>` : '');
   }
   $('#stationTabs').addEventListener('click', e => {
     const b = e.target.closest('button'); if (!b) return;
+    if (b.id === 'addRepeater') {
+      const id = 'p' + Date.now().toString(36);
+      S.repeaters.push(rptDefault(id, 'New repeater', 'EN50lm', S.band, S.band === '2m' ? '147.000' : '443.000', '+', '', 100, 3, 'ldf4', 120, 50));
+      S.sel = id; renderTabs(); renderForm(); initTop(); compute(); return;
+    }
     if (b.id === 'addStation') {
       const id = 'r' + Date.now().toString(36);
       const vu = grp() === 'vu';
       S.remotes.push(stn(id, 'New station', vu ? 'EN50pp' : 'EM79', vu ? 'ic2730a' : 'ic7300', 'residential', hfDefault(), vuDefault()));
       S.sel = id; S.focus[grp()] = id;
-    } else { S.sel = b.dataset.id; if (S.sel !== 'home') S.focus[grp()] = S.sel; }
+    } else { S.sel = b.dataset.id; if (S.sel !== 'home' && !isRpt(byId(S.sel))) S.focus[grp()] = S.sel; }
     renderTabs(); renderForm(); compute();
   });
 
@@ -144,7 +168,7 @@
     Object.entries(D.COAX).forEach(([k, c]) => (coaxGroups[c.group] = coaxGroups[c.group] || []).push([k, c]));
     const has = (r, gg) => bandsIn(gg).some(b => r.power[b.id]);
     const rg = { both: [], hf: [], vu: [] };
-    Object.entries(D.RADIOS).forEach(([k, r]) => rg[has(r, 'hf') && has(r, 'vu') ? 'both' : has(r, 'hf') ? 'hf' : 'vu'].push([k, r]));
+    Object.entries(D.RADIOS).filter(([, r]) => !r.repeater).forEach(([k, r]) => rg[has(r, 'hf') && has(r, 'vu') ? 'both' : has(r, 'hf') ? 'hf' : 'vu'].push([k, r]));
     const range = (id, label, val, min, max, step, unit, fmt) => `<label class="field"><span>${label}</span><span class="rv"><input type="range" id="${id}" min="${min}" max="${max}" step="${step}" value="${val}"><output for="${id}">${fmt ? fmt(val) : val + ' ' + unit}</output></span></label>`;
     const p = sys.antenna, ty = p.type;
     let antFields = '';
@@ -173,9 +197,10 @@
     const cr = T.credit;
     const credit = cr ? `<p class="hint credit">Design by ${esc(cr.by)}. Free plans and build details at <a href="${cr.site}" target="_blank" rel="noopener">kj6er.net</a> (<a href="${cr.plan}" target="_blank" rel="noopener">${esc(T.name.split(' ')[0])} plan PDF</a>). RFLab models it from the published dimensions.</p>` : '';
 
+    const rpt = isRpt(st);
     $('#stationForm').innerHTML = `
       <div class="fgroup">
-        <div class="fgroup-title">Station ${st.id !== 'home' ? '<button type="button" class="linkbtn" id="delStation">Remove</button>' : ''}</div>
+        <div class="fgroup-title">${rpt ? 'Repeater' : 'Station'} ${st.id !== 'home' ? '<button type="button" class="linkbtn" id="delStation">Remove</button>' : ''}</div>
         <div class="frow">
           <label class="field"><span>Name</span><input id="f-name" value="${esc(st.name)}" maxlength="28"></label>
           <label class="field"><span>Grid square</span><input id="f-grid" value="${esc(st.grid)}" maxlength="6" spellcheck="false" aria-describedby="gridHelp"></label>
@@ -186,7 +211,18 @@
           <label class="field"><span>Local noise</span><select id="f-noise">${Object.entries(D.NOISE).map(([k, n]) => opt(k, n.label, st.noise)).join('')}</select></label></div>
           <p class="hint">Local noise also sets how tall the trees and buildings around the antenna are.</p>` : ''}
       </div>
-      <div class="fgroup">
+      ${rpt ? `<div class="fgroup">
+        <div class="fgroup-title">Repeater settings</div>
+        <div class="frow">
+          <label class="field"><span>Band</span><select id="f-rband">${bandsIn('vu').map(b => opt(b.id, b.label, st.band)).join('')}</select></label>
+          <label class="field"><span>Output (MHz)</span><input id="f-freq" value="${esc(st.freq || '')}" maxlength="9" inputmode="decimal"></label>
+          <label class="field"><span>Offset</span><select id="f-offset">${opt('−', '− ' + D.RPT_OFFSET[st.band], st.offset)}${opt('+', '+ ' + D.RPT_OFFSET[st.band], st.offset)}</select></label>
+          <label class="field"><span>Tone (PL, Hz)</span><input id="f-tone" value="${esc(st.tone || '')}" maxlength="6" inputmode="decimal"></label>
+        </div>
+        <label class="field"><span>Duplexer</span><select id="f-duplexer">${Object.entries(D.DUPLEX).map(([k, d]) => opt(k, `${d.name} (${d.loss} dB)`, st.duplexer)).join('')}</select></label>
+        ${range('s-power', 'Transmitter power', Math.min(sys.power || 50, 100), 5, 100, 5, 'W')}
+        <p class="hint">Frequency, offset and tone are labels for you; the model uses band, power, receiver and duplexer loss.</p>
+      </div>` : `<div class="fgroup">
         <div class="fgroup-title">Radio</div>
         <label class="field"><span>Transceiver</span><select id="f-radio">
           <optgroup label="HF + VHF/UHF">${rg.both.map(([k, r]) => opt(k, r.name, st.radio)).join('')}</optgroup>
@@ -194,7 +230,7 @@
           <optgroup label="VHF / UHF">${rg.vu.map(([k, r]) => opt(k, r.name, st.radio)).join('')}</optgroup>
         </select></label>
         ${maxW ? range('s-power', 'Power', Math.min(sys.power || maxW, maxW), 1, maxW, 1, 'W') : `<p class="warn">${esc(radio.name)} does not transmit on ${D.BANDS[S.band].label}.</p>`}
-      </div>
+      </div>`}
       <div class="fgroup">
         <div class="fgroup-title">${g === 'vu' ? 'VHF/UHF' : 'HF'} feedline</div>
         <div class="frow">
@@ -232,6 +268,7 @@
         $('#gridHelp').textContent = ok ? '' : 'Enter a 4 or 6 character grid, like EN50 or EN50wb.';
         if (ok) st.grid = gv.slice(0, 2).toUpperCase() + gv.slice(2, 4) + gv.slice(4).toLowerCase(); else return;
       } else if (key === 'elevFt') { if (t.value === '' || isNaN(+t.value)) return; st.elevFt = +t.value; }
+      else if (key === 'freq' || key === 'tone') { st[key] = t.value.trim(); renderCards(); return; }
     } else if (kind === 's') {
       if (key === 'power') sys.power = +t.value;
       else if (key === 'coaxFt') { if (t.value === '' || !(+t.value >= 0)) return; sys.coaxFt = Math.min(1000, +t.value); }
@@ -243,6 +280,9 @@
     if (t.id === 'f-elevAuto') { st.elevAuto = t.checked; renderForm(); compute(); return; }
     if (t.tagName !== 'SELECT') return;
     const [kind, key] = t.id.split('-');
+    if (kind === 'f' && key === 'rband') {
+      st.band = t.value; S.band = t.value; initTop(); renderTabs(); renderForm(); compute(); return;
+    }
     if (kind === 'f') {
       st[key] = t.value;
       if (key === 'radio') {
@@ -264,7 +304,8 @@
   form.addEventListener('click', e => {
     const b = e.target.closest('button'); if (!b) return;
     if (b.id === 'delStation') {
-      S.remotes = S.remotes.filter(r => r.id !== S.sel); S.sel = 'home';
+      S.remotes = S.remotes.filter(r => r.id !== S.sel); S.repeaters = S.repeaters.filter(r => r.id !== S.sel); S.sel = 'home';
+      Object.keys(S.via).forEach(k => { if (!byId(S.via[k])) S.via[k] = 'none'; }); initTop();
       ['hf', 'vu'].forEach(g => { if (!byId(S.focus[g])) S.focus[g] = (S.remotes[0] || {}).id; });
       renderTabs(); renderForm(); compute(); return;
     }
@@ -286,6 +327,7 @@
   }
 
   function doCompute() {
+    if (!stations().includes(byId(S.sel))) { S.sel = 'home'; renderTabs(); renderForm(); }
     save();
     const vu = grp() === 'vu';
     const cond = { hour: S.hour, month: S.month, ssn: D.SOLAR[S.solar].ssn, terrain: S.terrain };
@@ -309,13 +351,32 @@
       if (!vu) { day = []; for (let h = 0; h < 24; h++) day.push(P.link(S.home, r, null, { ...cond, hour: h }, ch.home, ch[r.id]).snr); }
       return { st: r, out, back, day, prof, color: colorOf(r) };
     });
+    // repeaters: can each one hear you, and can you hear it?
+    const rpts = bandRepeaters().map(R => {
+      const prof = realTerrain() ? profileFor(S.home, R) : null;
+      return { st: R, prof,
+        up: P.link(S.home, R, prof ? { prof } : null, cond, ch.home, ch[R.id]),
+        down: P.link(R, S.home, prof ? { prof: P.reverseProfile(prof) } : null, cond, ch[R.id], ch.home) };
+    });
+    const V = viaRpt(), vr = V && rpts.find(x => x.st.id === V.id);
+    if (vr) res.forEach(r => {
+      const prof = realTerrain() ? profileFor(r.st, V) : null;
+      const theirUp = P.link(r.st, V, prof ? { prof } : null, cond, ch[r.st.id], ch[V.id]);
+      const theirDown = P.link(V, r.st, prof ? { prof: P.reverseProfile(prof) } : null, cond, ch[V.id], ch[r.st.id]);
+      r.simplex = { out: r.out, back: r.back }; r.theirUp = theirUp; r.theirDown = theirDown;
+      r.out = viaLink(vr.up, theirDown, r.out, V); r.back = viaLink(theirUp, vr.down, r.back, V);
+    });
     let A_ = null;
     if (S.pinA && D.BANDS[S.pinA.band] && D.BANDS[S.pinA.band].group === grp()) {
       const st = { ...JSON.parse(JSON.stringify(S.pinA.home)), id: 'home', loc: S.home.loc };
       const cA = P.chain(st, S.band);
-      A_ = { st, chain: cA, res: res.map(r => ({ out: P.link(st, r.st, r.prof ? { prof: r.prof } : null, cond, cA, ch[r.st.id]), back: P.link(r.st, st, r.prof ? { prof: P.reverseProfile(r.prof) } : null, cond, ch[r.st.id], cA) })) };
+      let upA = null, downA = null;
+      if (vr) { upA = P.link(st, V, vr.prof ? { prof: vr.prof } : null, cond, cA, ch[V.id]); downA = P.link(V, st, vr.prof ? { prof: P.reverseProfile(vr.prof) } : null, cond, ch[V.id], cA); }
+      A_ = { st, chain: cA, res: res.map(r => vr
+        ? { out: viaLink(upA, r.theirDown, r.out, V), back: viaLink(r.theirUp, downA, r.back, V) }
+        : { out: P.link(st, r.st, r.prof ? { prof: r.prof } : null, cond, cA, ch[r.st.id]), back: P.link(r.st, st, r.prof ? { prof: P.reverseProfile(r.prof) } : null, cond, ch[r.st.id], cA) }) };
     }
-    last = { cond, ch, res, A: A_, vu };
+    last = { cond, ch, res, A: A_, vu, rpts, via: vr || null };
     last.coverage = vu && S.coverage && view === 'map' ? coverage() : null;
     last.signal = view === 'signal' ? signalGrid() : null;
     renderSystem(); renderCards(); renderViews(); renderSignal(); renderPlots(); renderProfile(); renderCaveats();
@@ -324,6 +385,15 @@
     $('#busy').textContent = 'Loading elevation data…';
     $('#restoreA').hidden = $('#clearA').hidden = !S.pinA;
     $('#pinA').textContent = S.pinA ? 'Save my setup as A again' : 'Save my setup as A';
+  }
+
+  // a contact through a repeater: the signal has to make both legs; the weaker leg decides
+  function viaLink(a, b, direct, R) {
+    const base = { km: direct.km, brg: direct.brg, back: direct.back, via: R, legs: [a, b], vu: true };
+    if (!a.ok || !b.ok) return { ...base, ok: false, reason: !a.ok ? a.reason : b.reason, rel: {} };
+    const rel = {}; Object.keys(D.MODES).forEach(k => { rel[k] = (a.rel[k] || 0) * (b.rel[k] || 0); });
+    const weak = a.snr <= b.snr ? 0 : 1;
+    return { ...base, ok: true, sig: b.sig, s: b.s, snr: Math.min(a.snr, b.snr), rel, weak, gt: a.gt, gr: b.gr, el: a.el, h: 0, hops: 0 };
   }
 
   const fmtW = w => w >= 10 ? w.toFixed(0) : w.toFixed(1);
@@ -347,7 +417,7 @@
         <div class="budget-bar" role="img" aria-label="${fmtW(pRad)} of ${W} watts radiated">
           <span class="b-out" style="width:${pct(pRad / W)}%"></span><span class="b-coax" style="width:${pct(coaxW / W)}%"></span><span class="b-mis" style="width:${pct(misW / W)}%"></span><span class="b-dev" style="width:${pct(devW / W)}%"></span><span class="b-ant" style="width:${pct(antW / W)}%"></span>
         </div>
-        <div class="budget-key"><span><i class="b-out"></i>${fmtW(pRad)} W ${antW > 0.05 ? 'radiated' : 'reach the antenna'}</span>${coaxW > 0.05 ? `<span><i class="b-coax"></i>coax ${fmtW(coaxW)} W</span>` : ''}${misW > 0.05 ? `<span><i class="b-mis"></i>SWR loss ${fmtW(misW)} W</span>` : ''}${devW > 0.05 ? `<span><i class="b-dev"></i>balun / tuner ${fmtW(devW)} W</span>` : ''}${antW > 0.05 ? `<span><i class="b-ant"></i>${coilW > duckW ? 'heat in the coil' : 'lost in the antenna'} ${fmtW(antW)} W</span>` : ''}</div>
+        <div class="budget-key"><span><i class="b-out"></i>${fmtW(pRad)} W ${antW > 0.05 ? 'radiated' : 'reach the antenna'}</span>${coaxW > 0.05 ? `<span><i class="b-coax"></i>coax ${fmtW(coaxW)} W</span>` : ''}${misW > 0.05 ? `<span><i class="b-mis"></i>SWR loss ${fmtW(misW)} W</span>` : ''}${devW > 0.05 ? `<span><i class="b-dev"></i>${c.dupLoss ? 'duplexer' : 'balun / tuner'} ${fmtW(devW)} W</span>` : ''}${antW > 0.05 ? `<span><i class="b-ant"></i>${coilW > duckW ? 'heat in the coil' : 'lost in the antenna'} ${fmtW(antW)} W</span>` : ''}</div>
       </div>` : ''}
       <dl class="kv">
         <dt>Feedpoint impedance</dt><dd>${multiFeed ? 'matched (phasing network)' : `${z.r.toFixed(0)} ${z.x < 0 ? '−' : '+'} j${Math.abs(z.x).toFixed(0)} Ω`}</dd>
@@ -358,6 +428,7 @@
         <dt>Tuner</dt><dd>${esc(c.tuner)}</dd>
         <dt>Coax loss (matched)</dt><dd>${c.matchedLoss.toFixed(2)} dB</dd>
         <dt>Extra loss from SWR</dt><dd>${c.mismatchLoss.toFixed(2)} dB</dd>
+        ${c.dupLoss ? `<dt>Duplexer loss</dt><dd>${c.dupLoss.toFixed(1)} dB each way</dd>` : ''}
         <dt>Total system loss</dt><dd>${c.totalLoss.toFixed(2)} dB</dd>
         ${(c.ana.sol.loads || []).map(ld => `<dt>${esc(ld.name || 'Load')}</dt><dd>${ld.L ? ld.L.toFixed(2) + ' µH' : ''}${ld.C ? ' ' + ld.C.toFixed(0) + ' pF' : ''}${ld.Q ? ', Q ' + ld.Q : ''}</dd>
           <dt>Heat in the ${ld.L && !ld.C ? 'coil' : 'load'}</dt><dd>${(100 * ld.lossFrac).toFixed(0)}% (${(10 * Math.log10(Math.max(1e-6, 1 - ld.lossFrac))).toFixed(1)} dB)</dd>`).join('')}
@@ -377,7 +448,16 @@
     return `<div class="dir"><span class="dir-label">${label}</span><span class="smeter">${L.s}</span><span class="snr">SNR ${L.snr > 0 ? '+' : ''}${L.snr.toFixed(0)} dB</span>${relPill(L.rel[S.mode])}</div>`;
   }
   const sg = v => (v >= 0 ? '+' : '−') + Math.abs(v).toFixed(1);
-  function pathText(o) {
+  function pathText(o, r) {
+    if (o.via) {
+      const [a, b] = o.legs, rn = esc(o.via.name);
+      if (!o.ok) return `Through ${rn}: ${!a.ok ? 'your signal' : 'its signal'} can't make the trip.`;
+      const leg = (L, lab) => `${lab} ${L.s}, SNR ${L.snr > 0 ? '+' : ''}${L.snr.toFixed(0)} dB`;
+      const simp = r && r.simplex && r.simplex.out.ok ? `<br>Simplex instead: ${r.simplex.out.s}, ${D.MODES[S.mode].label} ${Math.round(r.simplex.out.rel[S.mode] * 100)}%` : '';
+      const bk = r && r.back && r.back.via && r.back.ok ? r.back : null;
+      const backNote = bk && bk.snr < o.snr - 3 ? `<br>Replies are weaker: ${bk.weak === 0 ? 'their signal into the repeater' : 'the repeater\u2019s signal to you'} is the weak leg (SNR ${bk.snr > 0 ? '+' : ''}${bk.snr.toFixed(0)} dB)` : '';
+      return `Through ${rn}: ${leg(a, 'in')} · ${leg(b, 'out')}<br>Limited by the ${o.weak === 0 ? 'leg into the repeater' : 'leg out of the repeater'}${backNote}${simp}`;
+    }
     if (!o.ok) return '';
     if (o.vu) {
       const parts = o.terr
@@ -391,7 +471,16 @@
     return `${o.hops} hop${o.hops > 1 ? 's' : ''} · takeoff ${o.el.toFixed(0)}° · MUF ${o.muf.toFixed(1)} MHz${o.overMuf > 0 ? ' · band skips this path' : ''}<br>Your antenna ${sg(o.gt)} dBi there; theirs ${sg(o.gr)} dBi`;
   }
   function renderCards() {
-    $('#cards').innerHTML = last.res.map((r, i) => {
+    const rcards = (last.rpts || []).map(x => {
+      const R = x.st, u = x.up, d = x.down, isVia = last.via && last.via.st.id === R.id;
+      const terr = u.ok && u.terr ? (u.terr.clear ? 'Clear line of sight to the tower' : 'Terrain or the earth\u2019s curve is in the way') : '';
+      return `<div class="card rpt-card" role="button" tabindex="0" data-rpt="${R.id}" aria-pressed="${S.sel === R.id}">
+        <div class="card-head"><span class="rbadge" aria-hidden="true">R</span><span class="nm">${esc(R.name)}</span><span class="dist">${esc(rptLabel(R))} · ${mi(u.km)} mi</span></div>
+        <div class="dirs">${dirBlock('It hears you', u)}${dirBlock('You hear it', d)}</div>
+        <p class="path">${isVia ? 'Contacts below go through this repeater. ' : 'Pick it under Via to talk through it. '}${terr}${u.ok && d.ok && d.snr - u.snr > 10 ? '<br>You hear it far better than it hears you: typical of a big repeater and a small station.' : ''}</p>
+      </div>`;
+    }).join('');
+    $('#cards').innerHTML = rcards + last.res.map((r, i) => {
       const o = r.out;
       let delta = '';
       if (last.A && o.ok && last.A.res[i].out.ok && r.back.ok && last.A.res[i].back.ok) {
@@ -402,20 +491,27 @@
       return `<div class="card" role="button" tabindex="0" data-id="${r.st.id}" aria-pressed="${r.st.id === focusId()}">
         <div class="card-head"><span class="dot" style="background:${r.color}"></span><span class="nm">${esc(r.st.name)}</span><span class="dist">${esc(r.st.grid)} · ${mi(o.km)} mi · ${o.brg.toFixed(0)}°</span></div>
         <div class="dirs">${dirBlock('You → them', o)}${dirBlock('Them → you', r.back)}</div>
-        <p class="path">${pathText(o)}</p>${delta}
+        <p class="path">${pathText(o, r)}</p>${delta}
       </div>`;
     }).join('') || '<p class="hint">Add a station to see who you can work.</p>';
   }
-  $('#cards').addEventListener('click', e => { const c = e.target.closest('.card'); if (!c) return; S.focus[grp()] = c.dataset.id; renderCards(); renderViews(); renderPlots(); });
+  $('#cards').addEventListener('click', e => {
+    const c = e.target.closest('.card'); if (!c) return;
+    if (c.dataset.rpt) { S.sel = c.dataset.rpt; renderTabs(); renderForm(); compute(true); return; }
+    S.focus[grp()] = c.dataset.id; renderCards(); renderViews(); renderPlots(); renderProfile(); });
   $('#cards').addEventListener('keydown', e => { if ((e.key === 'Enter' || e.key === ' ') && e.target.classList.contains('card')) { e.preventDefault(); e.target.click(); } });
 
   function renderViews() {
     const st = byId(S.sel) || S.home, c = last.ch[st.id];
     let rays;
     if (st.id === 'home') rays = last.res.filter(r => r.out.ok).map(r => ({ brg: r.out.brg, el: r.out.el, color: r.color, label: r.st.name, gain: r.out.gt, selected: r.st.id === focusId() }));
-    else {
+    else if (isRpt(st)) {
+      const x = (last.rpts || []).find(q => q.st.id === st.id);
+      rays = x && x.down.ok ? [{ brg: x.down.brg, el: x.down.el, color: colorOf(S.home), label: S.home.name, gain: x.down.gt, selected: true }] : [];
+    } else {
       const r = last.res.find(x => x.st.id === st.id);
-      rays = r && r.back.ok ? [{ brg: r.back.brg, el: r.back.el, color: colorOf(S.home), label: S.home.name, gain: r.back.gt, selected: true }] : [];
+      const bk = r && (r.simplex ? r.simplex.back : r.back);
+      rays = bk && bk.ok ? [{ brg: bk.brg, el: bk.el, color: colorOf(S.home), label: S.home.name, gain: bk.gt, selected: true }] : [];
     }
     if (view3d) view3d.update({ model: c.ana.model, pat: c.ana.pat, patA: st.id === 'home' && last.A ? last.A.chain.ana.pat : null, rays, type: st[grp()].antenna.type, freeSpace: c.ana.freeSpace });
     $('#gainLegend').innerHTML = `<span>${esc(st.name)} · ${esc(A.TYPES[st[grp()].antenna.type].name)}${c.ana.freeSpace ? ' · free space' : ''}</span><div class="ramp"></div><div class="ends"><span>${(c.ana.pat.max - 30).toFixed(0)}</span><span>${c.ana.pat.max.toFixed(1)} dBi</span></div>${st.id === 'home' && last.A ? '<span>White mesh: setup A</span>' : ''}`;
@@ -432,7 +528,8 @@
         cond: last.cond, span: cv && !cv.loading ? Math.max(cv.R, span) : span,
         horizonKm: last.vu ? Math.sqrt(2 * P.AE * hc.hAnt / 1000) + Math.sqrt(2 * P.AE * 9.1 / 1000) : 0,
         home: { ...S.home, color: colorOf(S.home) },
-        links: last.res.map(r => ({ st: r.st, color: r.color, link: r.out, rel: r.out.ok ? r.out.rel[S.mode] : 0, selected: r.st.id === focusId(), text: r.out.ok ? r.out.s : '' }))
+        repeaters: (last.rpts || []).map(x => ({ loc: x.st.loc, name: x.st.name, color: RPT_COLOR })),
+        links: last.res.map(r => ({ st: r.st, color: r.color, link: r.out, via: r.out.via ? r.out.via.loc : null, rel: r.out.ok ? r.out.rel[S.mode] : 0, selected: r.st.id === focusId(), text: r.out.ok ? r.out.s : '' }))
       });
     }
   }
@@ -461,23 +558,24 @@
     // VHF/UHF: SNR against distance between you and the focused station's setup
     const r = last.res.find(x => x.st.id === focusId()) || last.res[0];
     $('#dayTitle').textContent = 'How far does it reach?';
-    if (!r || !r.out.ok || !r.back.ok) { $('#dayChartSub').textContent = 'Pick a station whose radio is on this band.'; $('#dayChart').innerHTML = ''; return; }
+    const dOut = r && (r.simplex ? r.simplex.out : r.out), dBack = r && (r.simplex ? r.simplex.back : r.back);
+    if (!r || !dOut.ok || !dBack.ok) { $('#dayChartSub').textContent = 'Pick a station whose radio is on this band.'; $('#dayChart').innerHTML = ''; return; }
     const hc = last.ch.home, rc = last.ch[r.st.id];
-    const maxMi = Math.max(10, r.out.km * KM_MI * 1.8, r.out.dLos * KM_MI * 1.6);
+    const maxMi = Math.max(10, dOut.km * KM_MI * 1.8, dOut.dLos * KM_MI * 1.6);
     const ptsOut = [], ptsBack = [], NS = 160;
-    const along = realTerrain() ? profileAlong(S.home.loc, r.out.brg, maxMi / KM_MI, NS) : null;
+    const along = realTerrain() ? profileAlong(S.home.loc, dOut.brg, maxMi / KM_MI, NS) : null;
     for (let k = 2; k <= NS; k++) {
       const m = maxMi * k / NS, km = m / KM_MI, sp = along ? sub(along, k) : null;
-      ptsOut.push({ x: m, v: P.losBudget(S.home, r.st, hc, rc, km, r.out.brg, r.out.back, last.cond, sp).snr });
-      ptsBack.push({ x: m, v: P.losBudget(r.st, S.home, rc, hc, km, r.out.back, r.out.brg, last.cond, sp && P.reverseProfile(sp)).snr });
+      ptsOut.push({ x: m, v: P.losBudget(S.home, r.st, hc, rc, km, dOut.brg, dOut.back, last.cond, sp).snr });
+      ptsBack.push({ x: m, v: P.losBudget(r.st, S.home, rc, hc, km, dOut.back, dOut.brg, last.cond, sp && P.reverseProfile(sp)).snr });
     }
     $('#dayChartSub').textContent = along
-      ? `${r.st.name}'s setup moved out from you along the ${r.out.brg.toFixed(0)}° bearing, over the real terrain in that direction. Hover for values.`
+      ? `${r.st.name}'s setup moved out from you along the ${dOut.brg.toFixed(0)}° bearing, over the real terrain in that direction. Hover for values.`
       : `${S.home.name} and ${r.st.name}'s setups, moved apart along the same bearing over a ${D.TERRAIN[S.terrain === 'real' ? 'flat' : S.terrain].label.toLowerCase()}. Hover for values.`;
     HS.plots.distChart($('#dayChart'), [
       { name: `You → ${r.st.name}`, color: colorOf(S.home), values: ptsOut },
       { name: `${r.st.name} → you`, color: r.color, values: ptsBack, dash: true }
-    ], thr, [{ x: r.out.km * KM_MI, label: r.st.name, color: r.color, points: [r.out.snr, r.back.snr] }], { x: r.out.dLos * KM_MI, label: 'radio horizon' }, 'mi');
+    ], thr, [{ x: dOut.km * KM_MI, label: r.st.name, color: r.color, points: [dOut.snr, dBack.snr] }], { x: dOut.dLos * KM_MI, label: 'radio horizon' }, 'mi');
   }
 
   function renderCaveats() {
@@ -485,7 +583,7 @@
       ? [S.terrain === 'real'
           ? (terrainDown() ? 'Elevation data could not be loaded here, so paths use a smooth earth with each station’s typed-in ground elevation.' : 'Elevation data is about 235 m (770 ft) per sample: it sees hills and ridges, but not buildings or individual trees.')
           : 'Smooth-earth mode: hills between stations come from the Terrain setting and each station’s ground elevation.',
-        'Repeaters, ducting and sporadic-E are not modeled yet.']
+        'Repeaters are modeled as two independent links (in and out) through the chosen site. Receiver desense, capture effect, intermod, tone squelch, timeouts and linked systems are not modeled. Ducting and sporadic-E are not modeled yet.']
       : ['Ground wave is not modeled yet, so short contacts (under about 50 miles) read low.',
         'End-fed half-waves read a higher SWR here than most real ones, because the model has no transformer or coax losses at the feed to soften the impedance peak.'];
     if (!last.vu && stations().some(st => A.TYPES[st.hf.antenna.type].credit))
@@ -502,13 +600,14 @@
     const r = last.res.find(x => x.st.id === focusId()) || last.res[0];
     if (!r) { panel.hidden = true; return; }
     $('#profTitle').textContent = `Path profile: ${S.home.name} to ${r.st.name}`;
-    if (!r.prof || !r.out.ok || !r.out.terr) {
+    const dOut = r.simplex ? r.simplex.out : r.out;
+    if (!r.prof || !dOut.ok || !dOut.terr) {
       $('#profPlot').innerHTML = '';
       $('#profSub').textContent = S.terrain !== 'real' ? 'Switch Terrain to “Real elevation data” to see the ground between you.'
         : terrainDown() ? 'Elevation data could not be loaded, so there is no profile to show.' : 'Loading elevation data…';
       return;
     }
-    const t = r.out.terr, hc = last.ch.home, rc = last.ch[r.st.id];
+    const t = dOut.terr, hc = last.ch.home, rc = last.ch[r.st.id];
     const info = HS.plots.profileChart($('#profPlot'), { prof: r.prof, hts: t.hts, hrs: t.hrs, fMHz: hc.band.f, from: S.home.name, to: r.st.name, colorFrom: colorOf(S.home), colorTo: r.color });
     const at = (info.worstAt * KM_MI).toFixed(1);
     $('#profSub').textContent = t.clear
@@ -603,7 +702,9 @@
     $('#sigRange').innerHTML = ranges.map(([v, l]) => `<option value="${v}" ${v === S.sig.range[g] ? 'selected' : ''}>${l}</option>`).join('');
     const ref = sigRef();
     $('#sigRef').innerHTML = groupRemotes().map(r => `<option value="${r.id}" ${ref && r.id === ref.id ? 'selected' : ''}>A station like ${esc(r.name)}</option>`).join('');
-    $('#sigShow').innerHTML = `<option value="signal">Signal strength</option><option value="diff" ${S.sig.show === 'diff' && last.A ? 'selected' : ''} ${last.A ? '' : 'disabled'}>Change vs setup A${last.A ? '' : ' (save A first)'}</option>`;
+    const rptOpt = bandRepeaters().length ? `<option value="rpt" ${S.sig.show === 'rpt' ? 'selected' : ''}>Repeater coverage</option>` : '';
+    if (S.sig.show === 'rpt' && !rptOpt) S.sig.show = 'signal';
+    $('#sigShow').innerHTML = `<option value="signal">Signal strength</option><option value="diff" ${S.sig.show === 'diff' && last.A ? 'selected' : ''} ${last.A ? '' : 'disabled'}>Change vs setup A${last.A ? '' : ' (save A first)'}</option>` + rptOpt;
     const els = ['auto', 0, 5, 10, 15, 20, 30, 45, 60, 75];
     $('#sigEl').innerHTML = els.map(e => `<option value="${e}" ${String(e) === String(S.sig.el) ? 'selected' : ''}>${e === 'auto' ? 'Auto angle' : e + '° up'}</option>`).join('');
   }
@@ -612,9 +713,75 @@
   $('#sigShow').addEventListener('change', e => { S.sig.show = e.target.value; compute(true); });
   $('#sigEl').addEventListener('change', e => { S.sig.el = e.target.value === 'auto' ? 'auto' : +e.target.value; compute(true); });
 
+  /* who can use a repeater: centred on the repeater, a station like the reference one at every spot */
+  const rptCache = new Map();
+  function rptGrid(R) {
+    const ref = sigRef(); if (!ref) return null;
+    const rc = last.ch[R.id], fc = last.ch[ref.id], cond = last.cond, req = D.MODES[S.mode].snr;
+    const Rk = S.sig.range.vu, NR = 90, NSt = 60;
+    R.loc = R.loc || locOf(R);
+    const key = JSON.stringify([R.grid, R.vu, R.duplexer, R.noise, R.elevFt, ref.id, ref.vu, ref.radio, ref.noise, S.band, S.mode, S.terrain, Rk]);
+    if (rptCache.has(key)) return rptCache.get(key);
+    let grid = null, real = false;
+    if (realTerrain() && !terrainDown()) {
+      const pts = [];
+      for (let i = 0; i < NR; i++) for (let k = 0; k <= NSt; k += 4) pts.push(TR.dest(R.loc, i * 360 / NR, Rk * k / NSt));
+      if (!want(pts)) return { loading: true, ref };
+      grid = [];
+      for (let i = 0; i < NR; i++) { const pr = profileAlong(R.loc, i * 360 / NR, Rk, NSt); if (!pr) return { loading: true, ref }; grid.push(pr); }
+      real = true;
+    }
+    const n = NR * NSt, sig = new Float32Array(n).fill(NaN), ok = new Uint8Array(n), info = new Array(n);
+    let both = 0, hearOnly = 0;
+    for (let i = 0; i < NR; i++) {
+      const brg = i * 360 / NR, back = (brg + 180) % 360;
+      for (let k = 0; k < NSt; k++) {
+        const km = Rk * (k + 0.5) / NSt, idx = i * NSt + k, sp = grid && k >= 1 ? sub(grid[i], k + 1) : null;
+        const down = P.losBudget(R, ref, rc, fc, km, brg, back, cond, sp);
+        const up = P.losBudget(ref, R, fc, rc, km, back, brg, cond, sp && P.reverseProfile(sp));
+        const dOk = down.snr >= req, uOk = up.snr >= req;
+        if (dOk || uOk) { sig[idx] = down.sig; ok[idx] = dOk && uOk ? 1 : 0; }
+        if (dOk && uOk) both++; else if (dOk) hearOnly++;
+        info[idx] = { down, up, dOk, uOk };
+      }
+    }
+    const out = { radials: NR, steps: NSt, sig, ok, info, R: Rk, ref, real, both, hearOnly, rpt: R };
+    rptCache.set(key, out);
+    if (rptCache.size > 20) rptCache.delete(rptCache.keys().next().value);
+    return out;
+  }
+
+  function renderRepeaterMap() {
+    const R = viaRpt() || bandRepeaters()[0];
+    const G = rptGrid(R), rc = last.ch[R.id], legend = $('#sigLegend');
+    legend.hidden = false;
+    if (!G || G.loading) legend.innerHTML = G ? 'Loading elevation data for the repeater map…' : 'Add a station on this band to use as the user.';
+    else legend.innerHTML = `<div>Who can use ${esc(R.name)} (${esc(rptLabel(R))}): a station like ${esc(G.ref.name)} at each spot${G.real ? ', over real terrain' : ', smooth earth'}</div>
+      <div class="bar" style="background:${HS.signalmap.RAMP_CSS}"></div><div class="ticks"><span>S1</span><span>S5</span><span>S9</span><span>S9+20</span></div>
+      <div class="sw"><span>Shaded: works both ways (repeater's signal shown)</span></div>
+      <div class="sw"><span><i style="background:${HS.signalmap.WEAK};outline:1px solid rgba(255,255,255,0.25)"></i>Hears the repeater but can't get into it</span></div>
+      <div class="sw"><span><span class="pl"></span>Repeater antenna pattern at the horizon</span></div>`;
+    const fmtDb = v => (v >= 0 ? '+' : '−') + Math.abs(v).toFixed(1);
+    sigmap.update({
+      center: R.loc, maxKm: S.sig.range.vu, vu: true, homeColor: RPT_COLOR,
+      cells: G && !G.loading ? G : null, diff: null,
+      pattern: { pat: rc.ana.pat, patA: null, el: 0 },
+      stations: [{ loc: S.home.loc, name: S.home.name, color: colorOf(S.home) }, ...groupRemotes().map(r => ({ loc: r.loc || locOf(r), name: r.name, color: colorOf(r) })),
+        ...bandRepeaters().filter(x => x.id !== R.id).map(x => ({ loc: x.loc || locOf(x), name: x.name, color: RPT_COLOR }))],
+      describe(i, k, brg, km) {
+        const c = G && G.info && G.info[i * G.steps + k];
+        const h = `<b>${mi(km)} mi from ${esc(R.name)}, ${Math.round(brg)}° ${compass(brg)}</b><br>`;
+        if (!c) return h;
+        return h + `Repeater → them: ${P.sMeter(c.down.sig, true)}, SNR ${fmtDb(c.down.snr)} dB ${c.dOk ? '✓' : '✗'}<br>Them → repeater: ${P.sMeter(c.up.sig, true)}, SNR ${fmtDb(c.up.snr)} dB ${c.uOk ? '✓' : '✗'}<br>`
+          + (c.dOk && c.uOk ? 'Can use the repeater' : c.dOk ? 'Hears it, but the repeater can\u2019t hear them' : c.uOk ? 'The repeater hears them, but they can\u2019t hear it' : 'Out of range');
+      }
+    });
+  }
+
   function renderSignal() {
     if (!sigmap || view !== 'signal') return;
     sigControls();
+    if (S.sig.show === 'rpt' && bandRepeaters().length) { renderRepeaterMap(); return; }
     const G = last.signal, hc = last.ch.home, vu = last.vu;
     // the azimuth cut is taken at the angle the selected station's path needs (or the pattern peak)
     let el = S.sig.el;
