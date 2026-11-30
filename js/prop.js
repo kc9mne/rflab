@@ -316,16 +316,35 @@
       a = sm.a; dLos = sm.dLos;
     }
     const lDiff = fspl + a;
-    // troposcatter floor: starts no stronger than the ground-reflection loss at the horizon (low antennas scatter poorly)
-    const fsplH = 32.45 + 20 * Math.log10(fMHz) + 20 * Math.log10(dLos);
-    const aH = Math.max(0, 40 * Math.log10(dLos * 1000) - 20 * Math.log10(he1 * he2) - fsplH);
-    // terrain near either end raises the scatter angle too, so the scatter path pays part of the hill loss
-    const hillScatter = terr ? 0.5 * Math.max(0, a - smoothExcess(dk, fMHz, h1, h2).a) : 0;
-    const lSc = dk > dLos ? fspl + Math.max(40, aH + 6) + 0.08 * (dk - dLos) + 10 * Math.log10(fMHz / 144) + hillScatter : Infinity;
+    // troposcatter (ITU-R P.452 median): grows with distance and with the scatter angle θ, which is the
+    // earth's curvature plus each end's horizon elevation. Hills near a station raise θ; a high site lowers it.
+    let tht, thr;
+    if (prof && prof.d.length >= 3) {
+      const n = prof.d.length, D = prof.d[n - 1], hts = prof.h[0] + h1, hrs = prof.h[n - 1] + h2;
+      tht = -Infinity; thr = -Infinity;   // mrad: m of rise per km, less the earth's curve
+      for (let i = 1; i < n; i++) {
+        const hi = i === n - 1 ? hrs : prof.h[i];
+        tht = Math.max(tht, (hi - hts) / prof.d[i] - 1000 * prof.d[i] / (2 * AE));
+      }
+      for (let i = n - 2; i >= 0; i--) {
+        const hi = i === 0 ? hts : prof.h[i], dr = D - prof.d[i];
+        thr = Math.max(thr, (hi - hrs) / dr - 1000 * dr / (2 * AE));
+      }
+    } else {
+      tht = -1000 * Math.sqrt(2 * Math.max(h1, 0.5) / (AE * 1000));
+      thr = -1000 * Math.sqrt(2 * Math.max(h2, 0.5) / (AE * 1000));
+    }
+    const theta = Math.max(0.1, 1000 * dk / AE + tht + thr);
+    const fG = fMHz / 1000, Lf = 25 * Math.log10(fG) - 2.5 * Math.log10(fG / 2) ** 2;
+    const N0 = 320, Lc = 0.07;
+    const lSc = 190 + Lf + 20 * Math.log10(dk) + 0.573 * theta - 0.15 * N0 + Lc;
     const lBase = -10 * Math.log10(Math.pow(10, -lDiff / 10) + Math.pow(10, -lSc / 10));
     const T = D.TERRAIN[cond.terrain] || D.TERRAIN.flat;
     const terrain = terr ? 0 : T.loss * (1 - Math.exp(-dk / 30));
-    return { fspl, dLos, a, lDiff, lSc, lBase, terrain, sigma: terr ? 6 : T.sigma, scatter: lSc < lDiff && dk > 80, terr };
+    const scatter = lSc < lDiff;
+    // troposcatter fades more from hour to hour than a diffracted signal does
+    const sigma = scatter ? Math.max(8, terr ? 6 : T.sigma) : (terr ? 6 : T.sigma);
+    return { fspl, dLos, a, lDiff, lSc, lBase, terrain, sigma, scatter: scatter && dk > 50, theta, terr };
   }
   function clutterLoss(st, c) {
     const hc = HS.data.CLUTTER[st.noise] ?? 6;
@@ -392,7 +411,7 @@
     });
     if (f > 30 && db.km < 800 && txC.watts) {
       const lb = losBudget(tx, rx, freeChain(txC), freeChain(rxC), db.km, db.brg, back, cond, null);
-      cands.push({ mode: 'LOS', hops: 0, el: lb.el, gt: lb.gt, gr: lb.gr, sig: lb.sig, snr: lb.snr, loss: lb.loss, pOpen: 1, los: lb.los, dLos: lb.dLos, km: db.km });
+      cands.push({ mode: 'LOS', hops: 0, el: lb.el, gt: lb.gt, gr: lb.gr, sig: lb.sig, snr: lb.snr, loss: lb.loss, pOpen: 1, los: lb.los, dLos: lb.dLos, scatter: lb.scatter, polLoss: lb.polLoss, clutter: lb.clutter, km: db.km });
     }
     let best = null;
     cands.forEach(c => { c.score = c.pOpen * normCdf(c.snr / 7); if (!best || c.score > best.score) best = c; });

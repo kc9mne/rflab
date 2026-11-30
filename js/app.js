@@ -474,7 +474,10 @@
     }
     const gains = `<br>Your antenna ${sg(o.gt)} dBi there; theirs ${sg(o.gr)} dBi`;
     if (o.mode === 'Es') return `Sporadic-E, ${o.hops} hop${o.hops > 1 ? 's' : ''} off a patch ~65 mi up · takeoff ${o.el.toFixed(0)}° · needs foEs ≥ ${o.needFoEs.toFixed(1)} MHz<br>About ${Math.round(100 * o.esChance)}% chance of an opening this hour; the S-meter shows the signal while it is open` + gains;
-    if (o.mode === 'LOS') return `Local path: ${o.los ? 'line of sight' : 'over the horizon by diffraction'}, no ionosphere needed` + gains;
+    if (o.mode === 'LOS') {
+      const extra = [o.clutter > 0.5 ? `trees and buildings −${o.clutter.toFixed(0)} dB` : '', o.polLoss > 3 ? `polarization mismatch −${o.polLoss.toFixed(0)} dB` : ''].filter(Boolean).join(' · ');
+      return `Local path: ${o.los ? 'line of sight' : o.scatter ? 'tropospheric scatter beyond the horizon' : 'over the horizon by diffraction'}, no ionosphere needed${extra ? ' · ' + extra : ''}` + gains;
+    }
     return `${D.BANDS[S.band].f > 30 ? 'F2, ' : ''}${o.hops} hop${o.hops > 1 ? 's' : ''} · takeoff ${o.el.toFixed(0)}° · MUF ${o.muf.toFixed(1)} MHz${o.overMuf > 0 ? ' · band skips this path' : ''}${o.esChance > 0.01 ? ` · ${Math.round(100 * o.esChance)}% chance of sporadic-E` : ''}` + gains;
   }
   function renderCards() {
@@ -696,7 +699,7 @@
           const L = P.link({ ...home, loc: S.home.loc }, { ...ref, loc: TR.dest(S.home.loc, brg, km) }, null, cond, hc, rc);
           if (L.ok && L.pOpen >= 0.5) { sig[idx] = L.sig; ok[idx] = L.snr >= req ? 1 : 0; }
           else if (L.ok && L.mode === 'Es' && L.pOpen >= 0.02) { sig[idx] = L.sig; ok[idx] = L.snr >= req ? 2 : 0; }
-          info[idx] = L.ok ? { mode: L.mode, hops: L.hops, el: L.el, muf: L.muf, needFoEs: L.needFoEs, esChance: L.esChance, los: L.los, gt: L.gt, snr: L.snr, sig: L.sig, pOpen: L.pOpen, rel: L.rel[S.mode] } : { closed: true };
+          info[idx] = L.ok ? { mode: L.mode, scatter: L.scatter, hops: L.hops, el: L.el, muf: L.muf, needFoEs: L.needFoEs, esChance: L.esChance, los: L.los, gt: L.gt, snr: L.snr, sig: L.sig, pOpen: L.pOpen, rel: L.rel[S.mode] } : { closed: true };
         }
       }
     }
@@ -844,7 +847,7 @@
         if (c.closed) return h + 'Too close for a sky-wave hop';
         const m6 = D.BANDS[S.band].f > 30;
         if (c.mode === 'Es') return h + `Sporadic-E, ${c.hops} hop${c.hops > 1 ? 's' : ''} · takeoff ${Math.round(c.el)}° · needs foEs ≥ ${c.needFoEs.toFixed(1)} MHz<br>${Math.round(100 * c.esChance)}% chance of an opening this hour<br>While open: ${P.sMeter(c.sig, m6)} · SNR ${fmtDb(c.snr)} dB · your antenna ${fmtDb(c.gt)} dBi`;
-        if (c.mode === 'LOS') return h + `Local path (${c.los ? 'line of sight' : 'diffraction'})<br>Your antenna ${fmtDb(c.gt)} dBi that way<br>${P.sMeter(c.sig, m6)} · SNR ${fmtDb(c.snr)} dB<br>${D.MODES[S.mode].label}: ${Math.round(c.rel * 100)}% chance`;
+        if (c.mode === 'LOS') return h + `Local path (${c.los ? 'line of sight' : c.scatter ? 'troposcatter' : 'diffraction'})<br>Your antenna ${fmtDb(c.gt)} dBi that way<br>${P.sMeter(c.sig, m6)} · SNR ${fmtDb(c.snr)} dB<br>${D.MODES[S.mode].label}: ${Math.round(c.rel * 100)}% chance`;
         if (c.vu) return h + `${c.los ? 'Line of sight' : 'Beyond line of sight'}<br>Your antenna ${fmtDb(c.gt)} dBi that way<br>${P.sMeter(c.sig, true)} · SNR ${fmtDb(c.snr)} dB<br>${D.MODES[S.mode].label}: ${Math.round(c.rel * 100)}% chance`;
         if (c.pOpen < 0.5) return h + `${c.hops} hop${c.hops > 1 ? 's' : ''} at ${Math.round(c.el)}°, but the band skips here (MUF ${c.muf.toFixed(1)} MHz)`;
         return h + `${c.hops} hop${c.hops > 1 ? 's' : ''} · takeoff ${Math.round(c.el)}° · MUF ${c.muf.toFixed(1)} MHz<br>Your antenna ${fmtDb(c.gt)} dBi at that angle<br>${P.sMeter(c.sig, m6)} · SNR ${fmtDb(c.snr)} dB<br>${D.MODES[S.mode].label}: ${Math.round(c.rel * 100)}% chance`;

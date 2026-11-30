@@ -159,7 +159,7 @@
       dirLabel: 'Beam heading',
       match: 'hairpin', trim: true, pol: 'h', monoband: true,
       build(p, fd, s, ctx) {
-        const lam = lamOf(fd), h = p.height * FT, n = p.elements || 3, vert = p.pol === 'v';
+        const lam = lamOf(fd), h = p.height * FT, n = Math.min(5, Math.max(2, p.elements || 3)), vert = p.pol === 'v';
         const rad = Math.min(TUBE, lam / 400);
         const Lres = resonantElement(fd, h, ctx && ctx.ground, rad);
         // spacing (λ) from the previous element and length factor relative to a resonant element
