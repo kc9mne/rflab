@@ -294,6 +294,32 @@
   /* Path loss between antennas h1, h2 (m). Without a profile, h1/h2 are heights above the lower site and the
    * ground is a smooth earth (plus the statistical Terrain setting). With a profile {d,h}, h1/h2 are heights
    * above local ground and the delta-Bullington method of ITU-R P.526 adds the real terrain. */
+  /* ---------- lower-atmosphere weather: refractivity, night-time layering, ducts ---------- */
+  const localHour = (pt, cond) => ((((cond.hour ?? 12) + pt.lon / 15) % 24) + 24) % 24;
+  // 1 before dawn, 0 mid-afternoon: calm, layered air forms overnight and burns off by afternoon
+  const nightness = lst => 0.5 + 0.5 * Math.cos(2 * Math.PI * (lst - 5) / 24);
+  // surface refractivity N0: higher in warm humid seasons (ITU-R P.453 mid-latitude land is roughly 305 in winter to 340 in summer)
+  function refractivity(pt, cond) {
+    const m = cond.month ?? 7, phase = Math.cos(2 * Math.PI * (m - 7.5) / 12) * (pt.lat >= 0 ? 1 : -1);
+    const al = Math.abs(pt.lat);
+    return (al < 20 ? 350 : 322) + 18 * phase * Math.min(1, al / 30);
+  }
+  const DUCT_SEASON = [0.25, 0.25, 0.35, 0.5, 0.75, 0.9, 1, 1, 0.95, 0.8, 0.5, 0.3]; // northern hemisphere, Jan..Dec
+  /* chance of a tropospheric duct or strong inversion carrying the path this hour, and the loss while it lasts.
+   * Ducts trap UHF more readily than VHF (a 6 m wave needs a very thick duct), favour summer and autumn nights
+   * and mornings, and rarely stay unbroken past ~1,000 km over land. */
+  function duct(dKm, fMHz, cond, mid) {
+    if (dKm < 80) return null;
+    const m = (cond.month ?? 7) - 1, season = mid.lat >= 0 ? DUCT_SEASON[m] : DUCT_SEASON[(m + 6) % 12];
+    const diurnal = 0.35 + 0.65 * nightness(localHour(mid, cond));
+    const fF = Math.min(1.4, Math.max(0.15, 0.15 + 1.25 * Math.log10(fMHz / 50) / Math.log10(440 / 50)));
+    const dist = Math.exp(-Math.max(0, dKm - 500) / 800);
+    const p = Math.min(0.5, 0.1 * season * diurnal * fF * dist);
+    const gamma = fMHz < 100 ? 0.06 : fMHz < 300 ? 0.03 : 0.02;   // dB/km leaking out of the duct
+    const loss = 32.45 + 20 * Math.log10(fMHz) + 20 * Math.log10(dKm) + 15 + gamma * dKm;   // + coupling into and out of the duct
+    return { p, loss };
+  }
+
   function losCore(dKm, fMHz, h1, h2, cond, prof) {
     const D = HS.data;
     const dk = Math.max(dKm, 0.05);
@@ -336,15 +362,17 @@
     }
     const theta = Math.max(0.1, 1000 * dk / AE + tht + thr);
     const fG = fMHz / 1000, Lf = 25 * Math.log10(fG) - 2.5 * Math.log10(fG / 2) ** 2;
-    const N0 = 320, Lc = 0.07;
-    const lSc = 190 + Lf + 20 * Math.log10(dk) + 0.573 * theta - 0.15 * N0 + Lc;
+    const mid = cond.mid || { lat: 40, lon: -90 };
+    const N0 = refractivity(mid, cond), Lc = 0.07;
+    // scatter is a little stronger in the layered air of night and early morning
+    const lSc = 190 + Lf + 20 * Math.log10(dk) + 0.573 * theta - 0.15 * N0 + Lc - 3 * (nightness(localHour(mid, cond)) - 0.5);
     const lBase = -10 * Math.log10(Math.pow(10, -lDiff / 10) + Math.pow(10, -lSc / 10));
     const T = D.TERRAIN[cond.terrain] || D.TERRAIN.flat;
     const terrain = terr ? 0 : T.loss * (1 - Math.exp(-dk / 30));
     const scatter = lSc < lDiff;
     // troposcatter fades more from hour to hour than a diffracted signal does
     const sigma = scatter ? Math.max(8, terr ? 6 : T.sigma) : (terr ? 6 : T.sigma);
-    return { fspl, dLos, a, lDiff, lSc, lBase, terrain, sigma, scatter: scatter && dk > 50, theta, terr };
+    return { fspl, dLos, a, lDiff, lSc, lBase, terrain, sigma, scatter: scatter && dk > 50, theta, N0, terr, duct: duct(dk, fMHz, cond, mid) };
   }
   function clutterLoss(st, c) {
     const hc = HS.data.CLUTTER[st.noise] ?? 6;
@@ -353,6 +381,7 @@
   }
   // signal for a VHF/UHF path at distance dKm (lets the chart sweep distance with the same stations)
   function losBudget(tx, rx, txC, rxC, dKm, brg, back, cond, prof) {
+    if (tx.loc && rx.loc) cond = { ...cond, mid: gcPoint(tx.loc, rx.loc, 0.5) };
     const FT = 0.3048;
     let h1, h2, L;
     const dm = Math.max(dKm, 0.05) * 1000, aeM = AE * 1000;
@@ -385,7 +414,9 @@
     const loss = L.lBase + L.terrain + clutter + polLoss;
     const sig = txC.perpDbm + gt - loss + gr - rxC.totalLoss;
     const los = L.terr ? L.terr.clear : dKm <= L.dLos;
-    return { ...L, h1, h2, el: elT, gt, gr, polLoss, clutter, loss, sig, snr: sig - rxC.noiseDbm, los };
+    // while a duct is up the antennas still couple through local clutter and polarization
+    const dc = L.duct && L.duct.p > 0.001 ? (() => { const sd = txC.perpDbm + gt - (L.duct.loss + clutter + polLoss) + gr - rxC.totalLoss; return { p: L.duct.p, sig: sd, snr: sd - rxC.noiseDbm }; })() : null;
+    return { ...L, h1, h2, el: elT, gt, gr, polLoss, clutter, loss, sig, snr: sig - rxC.noiseDbm, los, ductC: dc };
   }
 
   function link(tx, rx, ctx, cond, txC, rxC) {
@@ -396,8 +427,12 @@
       if (!rxC.radio.power[txC.band.id]) return { km: db.km, brg: db.brg, back, ok: false, reason: 'Their radio is not on this band', rel: {} };
       const b = losBudget(tx, rx, txC, rxC, db.km, db.brg, back, cond, ctx && ctx.prof);
       const rel = {};
-      Object.entries(HS.data.MODES).forEach(([k, md]) => { rel[k] = normCdf((b.snr - md.snr) / b.sigma); });
-      return { km: db.km, brg: db.brg, back, ok: true, vu: true, hops: 0, h: 0, ...b, s: sMeter(b.sig, true), rel };
+      Object.entries(HS.data.MODES).forEach(([k, md]) => {
+        const norm = normCdf((b.snr - md.snr) / b.sigma), dd = b.ductC ? b.ductC.p * normCdf((b.ductC.snr - md.snr) / 6) : 0;
+        rel[k] = 1 - (1 - norm) * (1 - dd);
+      });
+      const ductInfo = b.ductC && b.ductC.snr > b.snr + 3 ? { ductChance: b.ductC.p, ductSig: b.ductC.sig, ductSnr: b.ductC.snr, ductS: sMeter(b.ductC.sig, true) } : {};
+      return { km: db.km, brg: db.brg, back, ok: true, vu: true, hops: 0, h: 0, ...b, ...ductInfo, s: sMeter(b.sig, true), rel };
     }
     const { db, modes } = skyModes(tx.loc, rx.loc, f, cond);
     const back = distBearing(rx.loc, tx.loc).brg;
@@ -412,6 +447,7 @@
     if (f > 30 && db.km < 800 && txC.watts) {
       const lb = losBudget(tx, rx, freeChain(txC), freeChain(rxC), db.km, db.brg, back, cond, null);
       cands.push({ mode: 'LOS', hops: 0, el: lb.el, gt: lb.gt, gr: lb.gr, sig: lb.sig, snr: lb.snr, loss: lb.loss, pOpen: 1, los: lb.los, dLos: lb.dLos, scatter: lb.scatter, polLoss: lb.polLoss, clutter: lb.clutter, km: db.km });
+      if (lb.ductC) cands.push({ mode: 'Duct', hops: 0, el: lb.el, gt: lb.gt, gr: lb.gr, sig: lb.ductC.sig, snr: lb.ductC.snr, pOpen: lb.ductC.p, loss: lb.duct.loss, km: db.km });
     }
     let best = null;
     cands.forEach(c => { c.score = c.pOpen * normCdf(c.snr / 7); if (!best || c.score > best.score) best = c; });
@@ -421,8 +457,8 @@
       rel[k] = 1 - cands.reduce((q, c) => q * (1 - c.pOpen * normCdf((c.snr - md.snr) / 7)), 1);
     });
     const pOpenAny = 1 - cands.reduce((q, c) => q * (1 - c.pOpen), 1);
-    return { km: db.km, brg: db.brg, back, ok: true, ...best, pOpen: pOpenAny, pOpenBest: best.pOpen, paths: cands.length, s: sMeter(best.sig, f > 30), rel, esChance: 1 - cands.filter(c => c.mode === 'Es').reduce((q, c) => q * (1 - c.pOpen), 1) };
+    return { km: db.km, brg: db.brg, back, ok: true, ...best, pOpen: pOpenAny, pOpenBest: best.pOpen, paths: cands.length, s: sMeter(best.sig, f > 30), rel, esChance: 1 - cands.filter(c => c.mode === 'Es').reduce((q, c) => q * (1 - c.pOpen), 1), ductChance: (cands.find(c => c.mode === 'Duct') || {}).pOpen || 0 };
   }
 
-  HS.prop = { esStrength, esChance, esModes, gridToLatLon, latLonToGrid, distBearing, gcPoint, skyModes, chain, link, sMeter, layer, swrOf, losCore, losBudget, bullington, smoothFit, reverseProfile, AE };
+  HS.prop = { refractivity, duct, esStrength, esChance, esModes, gridToLatLon, latLonToGrid, distBearing, gcPoint, skyModes, chain, link, sMeter, layer, swrOf, losCore, losBudget, bullington, smoothFit, reverseProfile, AE };
 })(typeof window !== 'undefined' ? window : globalThis);

@@ -238,3 +238,11 @@ button, select, input { font: inherit; color: inherit; }
   background: var(--rpt); color: var(--panel); font: 700 10px/1 var(--font-display); }
 .stab.rpt { border-style: solid; }
 .rpt-card { border-style: dashed; }
+
+/* ---- station visibility ---- */
+.stab-item { display: inline-flex; align-items: center; gap: 2px; }
+.stab.off { opacity: 0.55; text-decoration: line-through; text-decoration-color: var(--ink-3); }
+.eye { border: 0; background: none; color: var(--ink-2); padding: 3px; border-radius: 4px; cursor: pointer; display: inline-grid; place-items: center; }
+.eye[aria-pressed="false"] { color: var(--ink-3); }
+.eye:hover { background: var(--panel-2); color: var(--ink); }
+.linkbtn.plain { color: var(--accent); text-decoration: underline; font-size: 12px; }

@@ -22,17 +22,17 @@
       home: stn('home', 'My station', 'EN50', 'ft991a', 'residential',
         sysOf(ant('efhw', { height: 14, endHeight: 20, dir: 90 }), 'rg8x', 60, '49to1', 100),
         sysOf(ant('jpole', { height: 25 }), 'rg8x', 50, 'ideal', 50)),
-      remotes: [
-        stn('r1', 'Next state over', 'EN40', 'ic7300', 'residential', sysOf(ant('dipole', { height: 30, endHeight: 30, dir: 0 }), 'rg213', 50, 'choke', 100), vuDefault()),
+      remotes: [   // hidden: true = kept in the list but left off the cards and maps (toggle with the eye)
+        stn('r1', 'Next state over', 'EN40', 'ic7300', 'residential', sysOf(ant('dipole', { height: 30, endHeight: 30, dir: 0 }), 'rg213', 50, 'choke', 100), vuDefault(), { hidden: true }),
         stn('r2', 'Down south', 'EM55', 'ftdx10', 'rural', sysOf(ant('vertical', { radials: 8 }), 'lmr400', 25, 'none', 100), vuDefault()),
-        stn('r3', 'East coast', 'FN20', 'ft891', 'residential', sysOf(ant('doublet', { height: 40, endHeight: 30, dir: 0, cutFor: '40m' }), 'ladder', 80, 'none', 100), vuDefault()),
+        stn('r3', 'East coast', 'FN20', 'ft891', 'residential', sysOf(ant('doublet', { height: 40, endHeight: 30, dir: 0, cutFor: '40m' }), 'ladder', 80, 'none', 100), vuDefault(), { hidden: true }),
         stn('r4', 'Colorado contester', 'DM79', 'flex8400', 'quiet', sysOf(ant('yagi', { height: 55, dir: 75, elements: 3 }), 'lmr600', 120, 'hairpin', 100), vuDefault(), { ground: 'poor' }),
         stn('r5', 'London', 'IO91', 'ic7300', 'city', sysOf(ant('dipole', { height: 30, endHeight: 20, dir: 0 }), 'lmr400', 50, 'choke', 100), vuDefault()),
-        stn('r6', 'Park activator (PERformer)', 'FM18', 'g90', 'quiet', sysOf(ant('performer', { span: 90, dir: 285 }), 'rg8x', 25, 'choke', 20), vuDefault(), { ground: 'good' }),
+        stn('r6', 'Park activator (PERformer)', 'FM18', 'g90', 'quiet', sysOf(ant('performer', { span: 90, dir: 285 }), 'rg8x', 25, 'choke', 20), vuDefault(), { ground: 'good', hidden: true }),
         stn('v1', 'Handheld across town', 'EN50nm', 'uv5r', 'residential', hfDefault(), sysOf(ant('duck', { height: 5 }), 'rg58', 0, 'none', 4)),
         stn('v2', 'Mobile up the highway', 'EN50mt', 'ic2730a', 'rural', hfDefault(), sysOf(ant('mobile'), 'rg58', 15, 'none', 50)),
-        stn('v3', 'Club station', 'EN50bk', 'ic9700', 'rural', hfDefault(), sysOf(ant('yagi', { height: 50, dir: 85, elements: 5, pol: 'h' }), 'lmr400', 100, 'hairpin', 100)),
-        stn('v4', 'Tower station', 'EM69aq', 'ts2000', 'rural', hfDefault(), sysOf(ant('collinear', { height: 100, sections: 3 }), 'ldf5', 130, 'ideal', 100))
+        stn('v3', 'Club station', 'EN50bk', 'ic9700', 'rural', hfDefault(), sysOf(ant('yagi', { height: 50, dir: 85, elements: 5, pol: 'h' }), 'lmr400', 100, 'hairpin', 100), { hidden: true }),
+        stn('v4', 'Tower station', 'EM69aq', 'ts2000', 'rural', hfDefault(), sysOf(ant('collinear', { height: 100, sections: 3 }), 'ldf5', 130, 'ideal', 100), { hidden: true })
       ],
       repeaters: [rptDefault('p1', 'County repeater', 'EN50ip', '2m', '146.940', '−', '103.5', 150, 4, 'ldf5', 180, 50),
         rptDefault('p2', 'UHF repeater', 'EN50qk', '70cm', '444.250', '+', '107.2', 120, 4, 'ldf4', 140, 40)],
@@ -56,6 +56,7 @@
   const bandsIn = g => Object.values(D.BANDS).filter(b => b.group === g);
   const radioIn = (st, g) => bandsIn(g).some(b => D.RADIOS[st.radio].power[b.id]);
   const groupRemotes = () => S.remotes.filter(r => radioIn(r, grp()));
+  const shownRemotes = () => groupRemotes().filter(r => !r.hidden);
   const css = getComputedStyle(document.documentElement);
   const colorOf = st => st.kind === 'repeater' ? css.getPropertyValue('--rpt').trim() : st.id === 'home' ? css.getPropertyValue('--accent').trim()
     : css.getPropertyValue('--s' + (1 + (Math.max(0, groupRemotes().indexOf(st)) % 8))).trim();
@@ -133,14 +134,20 @@
   /* ---------- station tabs + form ---------- */
   function renderTabs() {
     const hidden = S.remotes.length - groupRemotes().length;
-    $('#stationTabs').innerHTML = stations().map(st =>
-      `<button type="button" role="tab" class="stab${isRpt(st) ? ' rpt' : ''}" data-id="${st.id}" aria-selected="${st.id === S.sel}">${isRpt(st) ? '<span class="rbadge" aria-hidden="true">R</span>' : `<span class="dot" style="background:${colorOf(st)}"></span>`}${esc(st.name)}</button>`).join('') +
+    const eye = st => `<button type="button" class="eye" data-eye="${st.id}" aria-pressed="${!st.hidden}" aria-label="${st.hidden ? 'Show' : 'Hide'} ${esc(st.name)} on cards and maps" title="${st.hidden ? 'Show on cards and maps' : 'Hide from cards and maps'}"><svg viewBox="0 0 20 20" width="15" height="15" aria-hidden="true"><path d="M1.5 10S5 4 10 4s8.5 6 8.5 6-3.5 6-8.5 6S1.5 10 1.5 10Z" fill="none" stroke="currentColor" stroke-width="1.6"/><circle cx="10" cy="10" r="2.6" fill="currentColor"/>${st.hidden ? '<path d="M3 17 17 3" stroke="currentColor" stroke-width="1.8"/>' : ''}</svg></button>`;
+    const nShown = shownRemotes().length, nAll = groupRemotes().length;
+    $('#stationTabs').innerHTML = stations().map(st => {
+      const tab = `<button type="button" role="tab" class="stab${isRpt(st) ? ' rpt' : ''}${st.hidden ? ' off' : ''}" data-id="${st.id}" aria-selected="${st.id === S.sel}">${isRpt(st) ? '<span class="rbadge" aria-hidden="true">R</span>' : `<span class="dot" style="background:${colorOf(st)}"></span>`}${esc(st.name)}</button>`;
+      return st.id === 'home' || isRpt(st) ? tab : `<span class="stab-item">${tab}${eye(st)}</span>`;
+    }).join('') +
       (S.remotes.length < 12 ? `<button type="button" class="stab add" id="addStation">+ Add station</button>` : '') +
       (grp() === 'vu' && S.repeaters.length < 8 ? `<button type="button" class="stab add" id="addRepeater">+ Add repeater</button>` : '') +
-      (hidden ? `<p class="hint tabs-note">${hidden} station${hidden > 1 ? 's' : ''} with ${grp() === 'vu' ? 'HF-only' : 'VHF/UHF-only'} radios hidden on this band.</p>` : '');
+      `<p class="hint tabs-note">${nAll ? `${nShown} of ${nAll} stations shown: <button type="button" class="linkbtn plain" id="showAll">Show all</button> · <button type="button" class="linkbtn plain" id="hideAll">Hide all</button>. ` : ''}${hidden ? `${hidden} more ${hidden > 1 ? 'have' : 'has'} ${grp() === 'vu' ? 'an HF-only' : 'a VHF/UHF-only'} radio.` : ''}</p>`;
   }
   $('#stationTabs').addEventListener('click', e => {
     const b = e.target.closest('button'); if (!b) return;
+    if (b.dataset.eye) { const st = byId(b.dataset.eye); st.hidden = !st.hidden; renderTabs(); if (S.sel === st.id) renderForm(); compute(true); return; }
+    if (b.id === 'showAll' || b.id === 'hideAll') { groupRemotes().forEach(r => { r.hidden = b.id === 'hideAll'; }); renderTabs(); renderForm(); compute(true); return; }
     if (b.id === 'addRepeater') {
       const id = 'p' + Date.now().toString(36);
       S.repeaters.push(rptDefault(id, 'New repeater', 'EN50lm', S.band, S.band === '2m' ? '147.000' : '443.000', '+', '', 100, 3, 'ldf4', 120, 50));
@@ -205,6 +212,7 @@
           <label class="field"><span>Name</span><input id="f-name" value="${esc(st.name)}" maxlength="28"></label>
           <label class="field"><span>Grid square</span><input id="f-grid" value="${esc(st.grid)}" maxlength="6" spellcheck="false" aria-describedby="gridHelp"></label>
         </div>
+        ${st.id !== 'home' && !rpt ? `<label class="check"><input type="checkbox" id="f-shown" ${st.hidden ? '' : 'checked'}> Show on cards and maps</label>` : ''}
         <p class="hint" id="gridHelp">${P.gridToLatLon(st.grid) ? (g === 'vu' ? 'Use 6 characters (like EN50nm) for local stations.' : '') : 'Enter a 4 or 6 character grid, like EN50 or EN50wb.'}</p>
         ${g === 'vu' ? `<div class="frow"><div class="field"><label for="f-elevFt">Ground elevation (ft above sea level)</label><input id="f-elevFt" type="number" min="-200" max="29000" step="10" value="${st.elevFt ?? 650}" ${S.terrain === 'real' && st.elevAuto !== false ? 'disabled' : ''}>
           ${S.terrain === 'real' ? `<label class="check"><input type="checkbox" id="f-elevAuto" ${st.elevAuto !== false ? 'checked' : ''}> From elevation data</label>` : ''}</div>
@@ -278,6 +286,7 @@
   form.addEventListener('change', e => {
     const st = byId(S.sel), sys = st[grp()]; const t = e.target;
     if (t.id === 'f-elevAuto') { st.elevAuto = t.checked; renderForm(); compute(); return; }
+    if (t.id === 'f-shown') { st.hidden = !t.checked; renderTabs(); compute(true); return; }
     if (t.tagName !== 'SELECT') return;
     const [kind, key] = t.id.split('-');
     if (kind === 'f' && key === 'rband') {
@@ -342,8 +351,8 @@
       }
     });
     const ch = {}; all.forEach(st => { ch[st.id] = P.chain(st, S.band); });
-    if (!byId(focusId()) || !all.includes(byId(focusId()))) S.focus[grp()] = all[1] && all[1].id;
-    const res = groupRemotes().map(r => {
+    if (!byId(focusId()) || !shownRemotes().includes(byId(focusId()))) S.focus[grp()] = (shownRemotes()[0] || {}).id;
+    const res = shownRemotes().map(r => {
       const prof = realTerrain() ? profileFor(S.home, r) : null;
       const out = P.link(S.home, r, prof ? { prof } : null, cond, ch.home, ch[r.id]);
       const back = P.link(r, S.home, prof ? { prof: P.reverseProfile(prof) } : null, cond, ch[r.id], ch.home);
@@ -470,10 +479,12 @@
       if (o.terr && o.terr.terrainLoss > 1) parts.push(`hills −${o.terr.terrainLoss.toFixed(0)} dB`);
       if (o.clutter > 0.5) parts.push(`trees and buildings −${o.clutter.toFixed(0)} dB`);
       if (o.polLoss > 3) parts.push(`polarization mismatch −${o.polLoss.toFixed(0)} dB`);
-      return parts.join(' · ') + `<br>Your antenna ${sg(o.gt)} dBi toward them; theirs ${sg(o.gr)} dBi`;
+      const duct = o.ductChance ? `<br>Tropo duct: about ${Math.max(1, Math.round(100 * o.ductChance))}% chance this hour; ${o.ductS} (SNR ${o.ductSnr > 0 ? '+' : ''}${o.ductSnr.toFixed(0)} dB) while it lasts` : '';
+      return parts.join(' · ') + duct + `<br>Your antenna ${sg(o.gt)} dBi toward them; theirs ${sg(o.gr)} dBi`;
     }
     const gains = `<br>Your antenna ${sg(o.gt)} dBi there; theirs ${sg(o.gr)} dBi`;
     if (o.mode === 'Es') return `Sporadic-E, ${o.hops} hop${o.hops > 1 ? 's' : ''} off a patch ~65 mi up · takeoff ${o.el.toFixed(0)}° · needs foEs ≥ ${o.needFoEs.toFixed(1)} MHz<br>About ${Math.round(100 * o.esChance)}% chance of an opening this hour; the S-meter shows the signal while it is open` + gains;
+    if (o.mode === 'Duct') return `Tropospheric duct: about ${Math.max(1, Math.round(100 * o.pOpen))}% chance this hour; the S-meter shows the signal while the duct lasts` + gains;
     if (o.mode === 'LOS') {
       const extra = [o.clutter > 0.5 ? `trees and buildings −${o.clutter.toFixed(0)} dB` : '', o.polLoss > 3 ? `polarization mismatch −${o.polLoss.toFixed(0)} dB` : ''].filter(Boolean).join(' · ');
       return `Local path: ${o.los ? 'line of sight' : o.scatter ? 'tropospheric scatter beyond the horizon' : 'over the horizon by diffraction'}, no ionosphere needed${extra ? ' · ' + extra : ''}` + gains;
@@ -490,6 +501,7 @@
         <p class="path">${isVia ? 'Contacts below go through this repeater. ' : 'Pick it under Via to talk through it. '}${terr}${u.ok && d.ok && d.snr - u.snr > 10 ? '<br>You hear it far better than it hears you: typical of a big repeater and a small station.' : ''}</p>
       </div>`;
     }).join('');
+    const anyHidden = groupRemotes().some(r => r.hidden);
     $('#cards').innerHTML = rcards + last.res.map((r, i) => {
       const o = r.out;
       let delta = '';
@@ -503,7 +515,7 @@
         <div class="dirs">${dirBlock('You → them', o)}${dirBlock('Them → you', r.back)}</div>
         <p class="path">${pathText(o, r)}</p>${delta}
       </div>`;
-    }).join('') || '<p class="hint">Add a station to see who you can work.</p>';
+    }).join('') || `<p class="hint">${anyHidden ? 'All stations are hidden. Use the eye next to a station, or Show all, to bring them back.' : 'Add a station to see who you can work.'}</p>`;
   }
   $('#cards').addEventListener('click', e => {
     const c = e.target.closest('.card'); if (!c) return;
@@ -594,6 +606,7 @@
       ? [S.terrain === 'real'
           ? (terrainDown() ? 'Elevation data could not be loaded here, so paths use a smooth earth with each station’s typed-in ground elevation.' : 'Elevation data is about 235 m (770 ft) per sample: it sees hills and ridges, but not buildings or individual trees.')
           : 'Smooth-earth mode: hills between stations come from the Terrain setting and each station’s ground elevation.',
+        'Tropo uses the month and hour: scatter is a few dB better in summer and before dawn, and ducts (chance shown on cards and faded on the signal map) favor summer and autumn nights and mornings, and UHF over VHF. Real ducts depend on the weather that day.',
         'Repeaters are modeled as two independent links (in and out) through the chosen site. Receiver desense, capture effect, intermod, tone squelch, timeouts and linked systems are not modeled. Ducting and sporadic-E are not modeled yet.']
       : [D.BANDS[S.band].f > 30 ? 'Local 6 m paths use the same line-of-sight model as 2 m, over a smooth earth.' : 'Ground wave is not modeled yet, so short contacts (under about 50 miles) read low.',
         'End-fed half-waves read a higher SWR here than most real ones, because the model has no transformer or coax losses at the feed to soften the impedance peak.'];
@@ -641,7 +654,7 @@
     const far = Math.max(...last.res.map(x => x.out.km));
     const R = Math.min(160, Math.max(20, 1.3 * far, 2.5 * horizon));
     const NR = 90, NSt = 60;
-    const key = JSON.stringify([S.home.grid, S.home.vu, S.home.radio, S.home.noise, r.st.vu, r.st.radio, r.st.noise, S.band, S.mode, S.terrain, R]);
+    const key = JSON.stringify([S.home.grid, S.home.vu, S.home.radio, S.home.noise, r.st.vu, r.st.radio, r.st.noise, S.band, S.mode, S.terrain, R, cond.hour, cond.month]);
     if (covCache.has(key)) return covCache.get(key);
     const real = realTerrain() && !terrainDown();
     let grid = null;
@@ -657,8 +670,9 @@
       const brg = i * 360 / NR, back = (brg + 180) % 360;
       for (let k = 1; k <= NSt; k++) {
         const km = R * k / NSt, sp = grid && k >= 2 ? sub(grid[i], k) : null;
-        const o = P.losBudget(S.home, r.st, hc, rc, km, brg, back, cond, sp);
-        const b = P.losBudget(r.st, S.home, rc, hc, km, back, brg, cond, sp && P.reverseProfile(sp));
+        const cell = { ...r.st, loc: TR.dest(S.home.loc, brg, km) };
+        const o = P.losBudget(S.home, cell, hc, rc, km, brg, back, cond, sp);
+        const b = P.losBudget(cell, S.home, rc, hc, km, back, brg, cond, sp && P.reverseProfile(sp));
         rel[i * NSt + k - 1] = normCdf((Math.min(o.snr, b.snr) - req) / o.sigma);
       }
     }
@@ -674,10 +688,10 @@
     const home = alt ? alt.st : S.home;
     const hc = alt ? alt.chain : last.ch.home, rc = last.ch[ref.id] || P.chain(ref, S.band), cond = last.cond, vu = last.vu;
     const R = S.sig.range[grp()], NR = 90, NSt = vu ? 60 : 70, req = D.MODES[S.mode].snr;
-    const key = JSON.stringify([home.grid, home[grp()], home.radio, home.noise, home.ground, ref.id, ref[grp()], ref.radio, ref.noise, ref.ground, S.band, S.mode, S.terrain, R, vu ? 0 : [cond.hour, cond.month, cond.ssn]]);
+    const key = JSON.stringify([home.grid, home[grp()], home.radio, home.noise, home.ground, ref.id, ref[grp()], ref.radio, ref.noise, ref.ground, S.band, S.mode, S.terrain, R, cond.hour, cond.month, cond.ssn]);
     if (sigCache.has(key)) return sigCache.get(key);
     let grid = null, real = false;
-    if (vu && realTerrain() && !terrainDown()) {
+    if (vu && realTerrain() && !terrainDown() && R <= 260) {
       const pts = [];
       for (let i = 0; i < NR; i++) for (let k = 0; k <= NSt; k += 4) pts.push(TR.dest(S.home.loc, i * 360 / NR, R * k / NSt));
       if (!want(pts)) return { loading: true, ref };
@@ -692,14 +706,17 @@
         const km = R * (k + 0.5) / NSt, idx = i * NSt + k;
         if (vu) {
           const sp = grid && k >= 1 ? sub(grid[i], k + 1) : null;
-          const L = P.losBudget(home, ref, hc, rc, km, brg, (brg + 180) % 360, cond, sp);
-          sig[idx] = L.sig; ok[idx] = L.snr >= req ? 1 : 0;
-          info[idx] = { vu: true, snr: L.snr, sig: L.sig, gt: L.gt, el: L.el, los: L.los, rel: normCdf((L.snr - req) / L.sigma) };
+          const L = P.losBudget({ ...home, loc: S.home.loc }, { ...ref, loc: TR.dest(S.home.loc, brg, km) }, hc, rc, km, brg, (brg + 180) % 360, cond, sp);
+          const dOk = L.ductC && L.ductC.p >= 0.01 && L.ductC.snr >= req;
+          if (L.snr >= req) { sig[idx] = L.sig; ok[idx] = 1; }
+          else if (dOk) { sig[idx] = L.ductC.sig; ok[idx] = 2; }
+          else { sig[idx] = L.sig; ok[idx] = 0; }
+          info[idx] = { vu: true, snr: L.snr, sig: L.sig, gt: L.gt, el: L.el, los: L.los, scatter: L.scatter, duct: L.ductC, rel: normCdf((L.snr - req) / L.sigma) };
         } else {
           const L = P.link({ ...home, loc: S.home.loc }, { ...ref, loc: TR.dest(S.home.loc, brg, km) }, null, cond, hc, rc);
           if (L.ok && L.pOpen >= 0.5) { sig[idx] = L.sig; ok[idx] = L.snr >= req ? 1 : 0; }
-          else if (L.ok && L.mode === 'Es' && L.pOpen >= 0.02) { sig[idx] = L.sig; ok[idx] = L.snr >= req ? 2 : 0; }
-          info[idx] = L.ok ? { mode: L.mode, scatter: L.scatter, hops: L.hops, el: L.el, muf: L.muf, needFoEs: L.needFoEs, esChance: L.esChance, los: L.los, gt: L.gt, snr: L.snr, sig: L.sig, pOpen: L.pOpen, rel: L.rel[S.mode] } : { closed: true };
+          else if (L.ok && (L.mode === 'Es' || L.mode === 'Duct') && L.pOpen >= 0.01) { sig[idx] = L.sig; ok[idx] = L.snr >= req ? 2 : 0; }
+          info[idx] = L.ok ? { mode: L.mode, ductChance: L.ductChance, scatter: L.scatter, hops: L.hops, el: L.el, muf: L.muf, needFoEs: L.needFoEs, esChance: L.esChance, los: L.los, gt: L.gt, snr: L.snr, sig: L.sig, pOpen: L.pOpen, rel: L.rel[S.mode] } : { closed: true };
         }
       }
     }
@@ -710,7 +727,7 @@
   }
   function sigControls() {
     const g = grp();
-    const ranges = g === 'vu' ? [[40, '25 mi'], [80, '50 mi'], [160, '100 mi'], [240, '150 mi']] : [[1600, '1,000 mi'], [3200, '2,000 mi'], [4800, '3,000 mi'], [8000, '5,000 mi'], [12800, '8,000 mi'], [20000, 'Whole world']];
+    const ranges = g === 'vu' ? [[40, '25 mi'], [80, '50 mi'], [160, '100 mi'], [240, '150 mi'], [480, '300 mi (smooth earth)'], [960, '600 mi (smooth earth)']] : [[1600, '1,000 mi'], [3200, '2,000 mi'], [4800, '3,000 mi'], [8000, '5,000 mi'], [12800, '8,000 mi'], [20000, 'Whole world']];
     if (!ranges.some(r => r[0] === S.sig.range[g])) S.sig.range[g] = ranges[g === 'vu' ? 2 : 2][0];
     $('#sigRange').innerHTML = ranges.map(([v, l]) => `<option value="${v}" ${v === S.sig.range[g] ? 'selected' : ''}>${l}</option>`).join('');
     const ref = sigRef();
@@ -733,7 +750,7 @@
     const rc = last.ch[R.id], fc = last.ch[ref.id], cond = last.cond, req = D.MODES[S.mode].snr;
     const Rk = S.sig.range.vu, NR = 90, NSt = 60;
     R.loc = R.loc || locOf(R);
-    const key = JSON.stringify([R.grid, R.vu, R.duplexer, R.noise, R.elevFt, ref.id, ref.vu, ref.radio, ref.noise, S.band, S.mode, S.terrain, Rk]);
+    const key = JSON.stringify([R.grid, R.vu, R.duplexer, R.noise, R.elevFt, ref.id, ref.vu, ref.radio, ref.noise, S.band, S.mode, S.terrain, Rk, cond.hour, cond.month]);
     if (rptCache.has(key)) return rptCache.get(key);
     let grid = null, real = false;
     if (realTerrain() && !terrainDown()) {
@@ -750,8 +767,9 @@
       const brg = i * 360 / NR, back = (brg + 180) % 360;
       for (let k = 0; k < NSt; k++) {
         const km = Rk * (k + 0.5) / NSt, idx = i * NSt + k, sp = grid && k >= 1 ? sub(grid[i], k + 1) : null;
-        const down = P.losBudget(R, ref, rc, fc, km, brg, back, cond, sp);
-        const up = P.losBudget(ref, R, fc, rc, km, back, brg, cond, sp && P.reverseProfile(sp));
+        const cell = { ...ref, loc: TR.dest(R.loc, brg, km) };
+        const down = P.losBudget(R, cell, rc, fc, km, brg, back, cond, sp);
+        const up = P.losBudget(cell, R, fc, rc, km, back, brg, cond, sp && P.reverseProfile(sp));
         const dOk = down.snr >= req, uOk = up.snr >= req;
         if (dOk || uOk) { sig[idx] = down.sig; ok[idx] = dOk && uOk ? 1 : 0; }
         if (dOk && uOk) both++; else if (dOk) hearOnly++;
@@ -779,7 +797,7 @@
       center: R.loc, maxKm: S.sig.range.vu, vu: true, homeColor: RPT_COLOR,
       cells: G && !G.loading ? G : null, diff: null,
       pattern: { pat: rc.ana.pat, patA: null, el: 0 },
-      stations: [{ loc: S.home.loc, name: S.home.name, color: colorOf(S.home) }, ...groupRemotes().map(r => ({ loc: r.loc || locOf(r), name: r.name, color: colorOf(r) })),
+      stations: [{ loc: S.home.loc, name: S.home.name, color: colorOf(S.home) }, ...shownRemotes().map(r => ({ loc: r.loc || locOf(r), name: r.name, color: colorOf(r) })),
         ...bandRepeaters().filter(x => x.id !== R.id).map(x => ({ loc: x.loc || locOf(x), name: x.name, color: RPT_COLOR }))],
       describe(i, k, brg, km) {
         const c = G && G.info && G.info[i * G.steps + k];
@@ -826,7 +844,7 @@
            <div class="sw"><span>Full blue or red: reachable with only one of the two setups</span></div>`
         : `<div class="bar" style="background:${HS.signalmap.RAMP_CSS}"></div><div class="ticks"><span>S1</span><span>S5</span><span>S9</span><span>S9+20</span></div>
            <div class="sw"><span><i style="background:${HS.signalmap.WEAK};outline:1px solid rgba(255,255,255,0.25)"></i>Heard, too weak for ${esc(D.MODES[S.mode].label)}</span>${vu ? '' : '<span>Empty: band skips or is closed</span>'}</div>`
-           + (!vu && D.BANDS[S.band].f >= 21 ? `<div class="sw"><span><i style="background:rgba(239,166,60,0.4)"></i>Faded: only during a sporadic-E opening (hover for the chance)</span></div>` : ''))
+           + (vu || D.BANDS[S.band].f >= 21 ? `<div class="sw"><span><i style="background:rgba(239,166,60,0.4)"></i>Faded: only during ${vu ? 'a tropo duct' : D.BANDS[S.band].f > 30 ? 'sporadic-E or a tropo duct' : 'a sporadic-E opening'} (hover for the chance)</span></div>` : ''))
         + `<div class="sw"><span><span class="pl"></span>Your pattern at ${el}°</span>${last.A ? '<span><span class="pl a"></span>Setup A</span>' : ''}</div>`;
     }
     const fmtDb = v => (v >= 0 ? '+' : '−') + Math.abs(v).toFixed(1);
@@ -834,7 +852,7 @@
       center: S.home.loc, maxKm: S.sig.range[grp()], vu, meterVu: vu || D.BANDS[S.band].f > 30, homeColor: colorOf(S.home),
       cells: G && !G.loading ? G : null, diff,
       pattern: { pat: hc.ana.pat, patA: last.A ? last.A.chain.ana.pat : null, el },
-      stations: groupRemotes().map(r => ({ loc: r.loc || locOf(r), name: r.name, color: colorOf(r) })),
+      stations: shownRemotes().map(r => ({ loc: r.loc || locOf(r), name: r.name, color: colorOf(r) })),
       describe(i, k, brg, km) {
         const c = G && G.info && G.info[i * G.steps + k];
         let h = `<b>${mi(km)} mi at ${Math.round(brg)}° ${compass(brg)}</b><br>`;
@@ -846,9 +864,11 @@
         if (!c) return h;
         if (c.closed) return h + 'Too close for a sky-wave hop';
         const m6 = D.BANDS[S.band].f > 30;
+        if (c.mode === 'Duct') return h + `Tropospheric duct: ${Math.max(1, Math.round(100 * c.pOpen))}% chance this hour<br>While it lasts: ${P.sMeter(c.sig, m6)} · SNR ${fmtDb(c.snr)} dB`;
         if (c.mode === 'Es') return h + `Sporadic-E, ${c.hops} hop${c.hops > 1 ? 's' : ''} · takeoff ${Math.round(c.el)}° · needs foEs ≥ ${c.needFoEs.toFixed(1)} MHz<br>${Math.round(100 * c.esChance)}% chance of an opening this hour<br>While open: ${P.sMeter(c.sig, m6)} · SNR ${fmtDb(c.snr)} dB · your antenna ${fmtDb(c.gt)} dBi`;
         if (c.mode === 'LOS') return h + `Local path (${c.los ? 'line of sight' : c.scatter ? 'troposcatter' : 'diffraction'})<br>Your antenna ${fmtDb(c.gt)} dBi that way<br>${P.sMeter(c.sig, m6)} · SNR ${fmtDb(c.snr)} dB<br>${D.MODES[S.mode].label}: ${Math.round(c.rel * 100)}% chance`;
-        if (c.vu) return h + `${c.los ? 'Line of sight' : 'Beyond line of sight'}<br>Your antenna ${fmtDb(c.gt)} dBi that way<br>${P.sMeter(c.sig, true)} · SNR ${fmtDb(c.snr)} dB<br>${D.MODES[S.mode].label}: ${Math.round(c.rel * 100)}% chance`;
+        if (c.vu) return h + `${c.los ? 'Line of sight' : c.scatter ? 'Troposcatter' : 'Beyond line of sight'}<br>Your antenna ${fmtDb(c.gt)} dBi that way<br>${P.sMeter(c.sig, true)} · SNR ${fmtDb(c.snr)} dB<br>${D.MODES[S.mode].label}: ${Math.round(c.rel * 100)}% chance`
+          + (c.duct && c.duct.p >= 0.005 ? `<br>Tropo duct: ${Math.max(1, Math.round(100 * c.duct.p))}% chance; ${P.sMeter(c.duct.sig, true)} while it lasts` : '');
         if (c.pOpen < 0.5) return h + `${c.hops} hop${c.hops > 1 ? 's' : ''} at ${Math.round(c.el)}°, but the band skips here (MUF ${c.muf.toFixed(1)} MHz)`;
         return h + `${c.hops} hop${c.hops > 1 ? 's' : ''} · takeoff ${Math.round(c.el)}° · MUF ${c.muf.toFixed(1)} MHz<br>Your antenna ${fmtDb(c.gt)} dBi at that angle<br>${P.sMeter(c.sig, m6)} · SNR ${fmtDb(c.snr)} dB<br>${D.MODES[S.mode].label}: ${Math.round(c.rel * 100)}% chance`;
       }
