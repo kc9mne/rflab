@@ -72,23 +72,25 @@
   }
 
   /* 24-hour SNR chart. lines: [{name, color, values[24]}], threshold {snr, label}, hour */
-  function dayChart(container, lines, threshold, hour) {
+  function dayChart(container, lines, threshold, hour, opts = {}) {
     container.innerHTML = '';
     const W = 640, H = 240, L = 40, Rm = 12, Tm = 12, B = 28;
     const svg = el('svg', { viewBox: `0 0 ${W} ${H}`, role: 'img', 'aria-label': 'Signal-to-noise ratio by hour, UTC' }, container);
     const vals = lines.flatMap(l => l.values.filter(v => isFinite(v)));
     let lo = Math.min(-30, Math.floor((Math.min(...vals, 0) - 5) / 10) * 10), hi = Math.max(30, Math.ceil((Math.max(...vals, 0) + 5) / 10) * 10);
     lo = Math.max(lo, -60); hi = Math.min(hi, 80);
+    if (opts.percent) { lo = 0; hi = Math.max(10, Math.ceil(Math.max(...vals, 0) / 10) * 10); }
     const x = h => L + (W - L - Rm) * h / 23, y = v => Tm + (H - Tm - B) * (1 - (Math.min(hi, Math.max(lo, v)) - lo) / (hi - lo));
     for (let v = lo; v <= hi; v += 10) {
       el('line', { x1: L, x2: W - Rm, y1: y(v), y2: y(v), class: 'grid' }, svg);
-      txt(svg, L - 6, y(v) + 4, (v > 0 ? '+' : '') + v, 'end');
+      txt(svg, L - 6, y(v) + 4, opts.percent ? v + '%' : (v > 0 ? '+' : '') + v, 'end');
     }
     for (let h = 0; h < 24; h += 3) txt(svg, x(h), H - 10, String(h).padStart(2, '0') + 'Z');
-    txt(svg, L + 4, Tm + 10, 'SNR (dB)', 'start', { 'font-size': 10 });
-    // threshold
-    el('line', { x1: L, x2: W - Rm, y1: y(threshold.snr), y2: y(threshold.snr), stroke: 'var(--ink-2)', 'stroke-dasharray': '6 4', 'stroke-width': 1.25 }, svg);
-    txt(svg, W - Rm - 2, y(threshold.snr) - 5, `${threshold.label} needs ${threshold.snr > 0 ? '+' : ''}${threshold.snr} dB`, 'end');
+    txt(svg, L + 4, Tm + 10, opts.percent ? `Chance of a ${threshold.label} contact` : 'SNR (dB)', 'start', { 'font-size': 10 });
+    if (!opts.percent) {
+      el('line', { x1: L, x2: W - Rm, y1: y(threshold.snr), y2: y(threshold.snr), stroke: 'var(--ink-2)', 'stroke-dasharray': '6 4', 'stroke-width': 1.25 }, svg);
+      txt(svg, W - Rm - 2, y(threshold.snr) - 5, `${threshold.label} needs ${threshold.snr > 0 ? '+' : ''}${threshold.snr} dB`, 'end');
+    }
     // current hour
     el('line', { x1: x(hour), x2: x(hour), y1: Tm, y2: H - B, stroke: 'var(--accent)', 'stroke-width': 1.5 }, svg);
     lines.forEach(l => {
@@ -105,7 +107,7 @@
       const h = Math.round(((e.clientX - b.left) * W / b.width - L) / (W - L - Rm) * 23);
       if (h < 0 || h > 23) return;
       cross.setAttribute('x1', x(h)); cross.setAttribute('x2', x(h)); cross.setAttribute('visibility', 'visible');
-      showTip(e, `<b>${String(h).padStart(2, '0')}:00Z</b><br>` + lines.map(l => `<span style="color:${l.color}">●</span> ${l.name}: ${isFinite(l.values[h]) ? (l.values[h] > 0 ? '+' : '') + l.values[h].toFixed(0) + ' dB' : '—'}`).join('<br>'));
+      showTip(e, `<b>${String(h).padStart(2, '0')}:00Z</b><br>` + lines.map(l => `<span style="color:${l.color}">●</span> ${l.name}: ${isFinite(l.values[h]) ? (opts.percent ? l.values[h].toFixed(0) + '%' : (l.values[h] > 0 ? '+' : '') + l.values[h].toFixed(0) + ' dB') : '—'}`).join('<br>'));
     });
     hit.addEventListener('mouseleave', () => { cross.setAttribute('visibility', 'hidden'); hideTip(); });
     const lg = document.createElement('div'); lg.className = 'chart-legend';

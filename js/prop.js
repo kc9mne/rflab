@@ -119,6 +119,45 @@
     return { db, modes: out };
   }
 
+  /* ---------- sporadic-E ----------
+   * Thin, dense patches of the E layer (~105 km up) that come and go in minutes to hours. Mid-latitude
+   * Es is a summer daytime affair (peak May-Aug, a small Dec-Jan season), busiest late morning and early
+   * evening. Model: at a hop's midpoint, the chance that the patch's critical frequency foEs exceeds f is
+   * A * exp(-(f - 4) / 4), with A set by season, local time and latitude. A hop needs foEs >= fMHz / sec(φ). */
+  const ES_SEASON = [0.3, 0.15, 0.1, 0.25, 0.75, 1, 1, 0.65, 0.25, 0.12, 0.12, 0.35]; // Jan..Dec, northern hemisphere
+  function esStrength(pt, cond) {
+    const m = cond.month - 1, season = pt.lat >= 0 ? ES_SEASON[m] : ES_SEASON[(m + 6) % 12];
+    const al = Math.abs(pt.lat), latF = al > 60 ? 0.4 : al < 10 ? 0.8 : 1;
+    const lst = (((cond.hour + pt.lon / 15) % 24) + 24) % 24;
+    const g = (x, mu, sd) => Math.exp(-0.5 * ((x - mu) / sd) ** 2);
+    const diurnal = 0.2 + 0.8 * Math.max(g(lst, 11, 2.5), 0.85 * g(lst, 19, 2.2));
+    return 0.6 * season * diurnal * latF;
+  }
+  const esChance = (A, foEs) => Math.min(1, A * Math.exp(-(foEs - 4) / 4));
+  function esModes(a, b, fMHz, cond) {
+    if (fMHz < 21) return [];
+    const km = distBearing(a, b).km, out = [];
+    for (let n = 1; n <= 2; n++) {
+      const hopKm = km / n;
+      if (hopKm < 300 || hopKm > 2300) continue;
+      const g = hopGeom(hopKm, 105);
+      if (g.el < 1) continue;
+      const need = fMHz / g.secPhi;
+      let pOpen = 1;
+      for (let i = 0; i < n; i++) pOpen *= esChance(esStrength(gcPoint(a, b, (i + 0.5) / n), cond), need);
+      const fspl = 32.45 + 20 * Math.log10(fMHz) + 20 * Math.log10(g.slant * n);
+      out.push({ mode: 'Es', hops: n, el: g.el, h: 105, needFoEs: need, muf: need * g.secPhi, absorb: 0, fspl, overMuf: 0, loss: fspl + 4 + 2 * (n - 1), pOpen, km });
+    }
+    return out;
+  }
+  // VHF-style line of sight for 6 m: the same antennas solved in free space, since that model adds the ground itself
+  const freeCache = new Map();
+  function freeChain(c) {
+    const k = JSON.stringify([c.sys.antenna, c.band.id]);
+    if (!freeCache.has(k)) freeCache.set(k, HS.antennas.analyze(c.sys.antenna, c.band.id, 'free'));
+    return { ...c, ana: freeCache.get(k) };
+  }
+
   /* ---------- station chain ---------- */
   function cabs(r, x) { return Math.sqrt(r * r + x * x); }
   function gammaMag(r, x, z0) { return cabs(r - z0, x) / cabs(r + z0, x); }
@@ -345,22 +384,26 @@
     const back = distBearing(rx.loc, tx.loc).brg;
     // several hop paths can carry the signal at once: pick the one most likely to deliver it,
     // and count the band open if any of them is open
-    const cands = modes.map(m => {
+    const cands = [...modes.map(m => ({ ...m, mode: 'F2' })), ...esModes(tx.loc, rx.loc, f, cond)].map(m => {
       const gt = HS.nec.lookup(txC.ana.pat, db.brg, m.el);
       const gr = HS.nec.lookup(rxC.ana.pat, back, m.el);
       const sig = txC.perpDbm + gt - m.loss + gr - rxC.totalLoss;
       return { ...m, gt, gr, sig, snr: sig - rxC.noiseDbm };
     });
+    if (f > 30 && db.km < 800 && txC.watts) {
+      const lb = losBudget(tx, rx, freeChain(txC), freeChain(rxC), db.km, db.brg, back, cond, null);
+      cands.push({ mode: 'LOS', hops: 0, el: lb.el, gt: lb.gt, gr: lb.gr, sig: lb.sig, snr: lb.snr, loss: lb.loss, pOpen: 1, los: lb.los, dLos: lb.dLos, km: db.km });
+    }
     let best = null;
     cands.forEach(c => { c.score = c.pOpen * normCdf(c.snr / 7); if (!best || c.score > best.score) best = c; });
-    if (!best || !txC.watts) return { km: db.km, brg: db.brg, back, ok: false, reason: !txC.watts ? 'Radio cannot transmit on this band' : 'Too close for a sky-wave hop', rel: {} };
+    if (!best || !txC.watts || !rxC.radio.power[txC.band.id]) return { km: db.km, brg: db.brg, back, ok: false, reason: !txC.watts ? 'Radio cannot transmit on this band' : !rxC.radio.power[txC.band.id] ? 'Their radio is not on this band' : 'Too close for a sky-wave hop', rel: {} };
     const rel = {};
     Object.entries(HS.data.MODES).forEach(([k, md]) => {
       rel[k] = 1 - cands.reduce((q, c) => q * (1 - c.pOpen * normCdf((c.snr - md.snr) / 7)), 1);
     });
     const pOpenAny = 1 - cands.reduce((q, c) => q * (1 - c.pOpen), 1);
-    return { km: db.km, brg: db.brg, back, ok: true, ...best, pOpen: pOpenAny, pOpenBest: best.pOpen, paths: cands.length, s: sMeter(best.sig), rel };
+    return { km: db.km, brg: db.brg, back, ok: true, ...best, pOpen: pOpenAny, pOpenBest: best.pOpen, paths: cands.length, s: sMeter(best.sig, f > 30), rel, esChance: 1 - cands.filter(c => c.mode === 'Es').reduce((q, c) => q * (1 - c.pOpen), 1) };
   }
 
-  HS.prop = { gridToLatLon, latLonToGrid, distBearing, gcPoint, skyModes, chain, link, sMeter, layer, swrOf, losCore, losBudget, bullington, smoothFit, reverseProfile, AE };
+  HS.prop = { esStrength, esChance, esModes, gridToLatLon, latLonToGrid, distBearing, gcPoint, skyModes, chain, link, sMeter, layer, swrOf, losCore, losBudget, bullington, smoothFit, reverseProfile, AE };
 })(typeof window !== 'undefined' ? window : globalThis);

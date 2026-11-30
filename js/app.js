@@ -58,7 +58,7 @@
   const groupRemotes = () => S.remotes.filter(r => radioIn(r, grp()));
   const css = getComputedStyle(document.documentElement);
   const colorOf = st => st.kind === 'repeater' ? css.getPropertyValue('--rpt').trim() : st.id === 'home' ? css.getPropertyValue('--accent').trim()
-    : css.getPropertyValue('--s' + (1 + (Math.max(0, groupRemotes().indexOf(st)) % 6))).trim();
+    : css.getPropertyValue('--s' + (1 + (Math.max(0, groupRemotes().indexOf(st)) % 8))).trim();
   const bandRepeaters = () => grp() === 'vu' ? S.repeaters.filter(r => r.band === S.band) : [];
   const viaRpt = () => { const r = bandRepeaters().find(x => x.id === S.via[S.band]); return r || null; };
   const RPT_COLOR = '#c9d6e2';
@@ -348,7 +348,11 @@
       const out = P.link(S.home, r, prof ? { prof } : null, cond, ch.home, ch[r.id]);
       const back = P.link(r, S.home, prof ? { prof: P.reverseProfile(prof) } : null, cond, ch[r.id], ch.home);
       let day = null;
-      if (!vu) { day = []; for (let h = 0; h < 24; h++) day.push(P.link(S.home, r, null, { ...cond, hour: h }, ch.home, ch[r.id]).snr); }
+      if (!vu) {
+        day = [];
+        const six = D.BANDS[S.band].f > 30;
+        for (let h = 0; h < 24; h++) { const L = P.link(S.home, r, null, { ...cond, hour: h }, ch.home, ch[r.id]); day.push(six ? (L.ok ? 100 * L.rel[S.mode] : 0) : L.snr); }
+      }
       return { st: r, out, back, day, prof, color: colorOf(r) };
     });
     // repeaters: can each one hear you, and can you hear it?
@@ -434,7 +438,7 @@
           <dt>Heat in the ${ld.L && !ld.C ? 'coil' : 'load'}</dt><dd>${(100 * ld.lossFrac).toFixed(0)}% (${(10 * Math.log10(Math.max(1e-6, 1 - ld.lossFrac))).toFixed(1)} dB)</dd>`).join('')}
         <dt>Peak gain</dt><dd>${pk.max.toFixed(1)} dBi at ${pk.maxEl}°</dd>
         ${last.vu ? `<dt>Antenna height</dt><dd>${(c.hAnt / A.FT).toFixed(0)} ft</dd>` : ''}
-        <dt>Receive noise floor</dt><dd>${P.sMeter(c.noiseDbm, last.vu)} (${c.noiseDbm.toFixed(0)} dBm)</dd>
+        <dt>Receive noise floor</dt><dd>${P.sMeter(c.noiseDbm, last.vu || c.band.f > 30)} (${c.noiseDbm.toFixed(0)} dBm)</dd>
       </dl>
       ${c.warn.map(w => `<p class="warn">${esc(w)}</p>`).join('')}`;
   }
@@ -468,7 +472,10 @@
       if (o.polLoss > 3) parts.push(`polarization mismatch −${o.polLoss.toFixed(0)} dB`);
       return parts.join(' · ') + `<br>Your antenna ${sg(o.gt)} dBi toward them; theirs ${sg(o.gr)} dBi`;
     }
-    return `${o.hops} hop${o.hops > 1 ? 's' : ''} · takeoff ${o.el.toFixed(0)}° · MUF ${o.muf.toFixed(1)} MHz${o.overMuf > 0 ? ' · band skips this path' : ''}<br>Your antenna ${sg(o.gt)} dBi there; theirs ${sg(o.gr)} dBi`;
+    const gains = `<br>Your antenna ${sg(o.gt)} dBi there; theirs ${sg(o.gr)} dBi`;
+    if (o.mode === 'Es') return `Sporadic-E, ${o.hops} hop${o.hops > 1 ? 's' : ''} off a patch ~65 mi up · takeoff ${o.el.toFixed(0)}° · needs foEs ≥ ${o.needFoEs.toFixed(1)} MHz<br>About ${Math.round(100 * o.esChance)}% chance of an opening this hour; the S-meter shows the signal while it is open` + gains;
+    if (o.mode === 'LOS') return `Local path: ${o.los ? 'line of sight' : 'over the horizon by diffraction'}, no ionosphere needed` + gains;
+    return `${D.BANDS[S.band].f > 30 ? 'F2, ' : ''}${o.hops} hop${o.hops > 1 ? 's' : ''} · takeoff ${o.el.toFixed(0)}° · MUF ${o.muf.toFixed(1)} MHz${o.overMuf > 0 ? ' · band skips this path' : ''}${o.esChance > 0.01 ? ` · ${Math.round(100 * o.esChance)}% chance of sporadic-E` : ''}` + gains;
   }
   function renderCards() {
     const rcards = (last.rpts || []).map(x => {
@@ -550,9 +557,10 @@
     HS.plots.elevation($('#elevPlot'), brg, series, L && L.ok ? [{ el: Math.max(0, L.el), color: target.id === 'home' ? colorOf(S.home) : colorOf(target) }] : []);
     const thr = { snr: D.MODES[S.mode].snr, label: D.MODES[S.mode].label };
     if (!last.vu) {
-      $('#dayTitle').textContent = 'Signal-to-noise through the day';
+      const six = D.BANDS[S.band].f > 30;
+      $('#dayTitle').textContent = six ? 'Chance of a contact through the day' : 'Signal-to-noise through the day';
       $('#dayChartSub').textContent = `From ${S.home.name} on ${D.BANDS[S.band].label}, ${MONTHS[S.month - 1]}, ${D.SOLAR[S.solar].label.toLowerCase()}. Hover for values.`;
-      HS.plots.dayChart($('#dayChart'), last.res.map(r => ({ name: r.st.name, color: r.color, values: r.day, selected: r.st.id === focusId() })), thr, S.hour);
+      HS.plots.dayChart($('#dayChart'), last.res.map(r => ({ name: r.st.name, color: r.color, values: r.day, selected: r.st.id === focusId() })), thr, S.hour, six ? { percent: true } : {});
       return;
     }
     // VHF/UHF: SNR against distance between you and the focused station's setup
@@ -584,10 +592,11 @@
           ? (terrainDown() ? 'Elevation data could not be loaded here, so paths use a smooth earth with each station’s typed-in ground elevation.' : 'Elevation data is about 235 m (770 ft) per sample: it sees hills and ridges, but not buildings or individual trees.')
           : 'Smooth-earth mode: hills between stations come from the Terrain setting and each station’s ground elevation.',
         'Repeaters are modeled as two independent links (in and out) through the chosen site. Receiver desense, capture effect, intermod, tone squelch, timeouts and linked systems are not modeled. Ducting and sporadic-E are not modeled yet.']
-      : ['Ground wave is not modeled yet, so short contacts (under about 50 miles) read low.',
+      : [D.BANDS[S.band].f > 30 ? 'Local 6 m paths use the same line-of-sight model as 2 m, over a smooth earth.' : 'Ground wave is not modeled yet, so short contacts (under about 50 miles) read low.',
         'End-fed half-waves read a higher SWR here than most real ones, because the model has no transformer or coax losses at the feed to soften the impedance peak.'];
     if (!last.vu && stations().some(st => A.TYPES[st.hf.antenna.type].credit))
       notes.push('KJ6ER designs: compared with KJ6ER\u2019s own 4NEC2 models, RFLab matches the takeoff angle and front-to-back closely but reads about 1 dB more gain, because its solver treats the ground right under the antenna as a perfect conductor. Radials only a few feet up feel real ground loss that this misses.');
+    if (!last.vu && D.BANDS[S.band].f >= 21) notes.push('Sporadic-E is modeled statistically: the chances are for a typical day in that month and hour. Real openings come in bursts lasting minutes to hours and move around. Above 30 MHz the S-meter uses the VHF scale (S9 = −93 dBm).');
     notes.push('Commercial antennas are represented by the generic design they are built on.');
     $('#caveats').textContent = notes.join(' ');
   }
@@ -686,7 +695,8 @@
         } else {
           const L = P.link({ ...home, loc: S.home.loc }, { ...ref, loc: TR.dest(S.home.loc, brg, km) }, null, cond, hc, rc);
           if (L.ok && L.pOpen >= 0.5) { sig[idx] = L.sig; ok[idx] = L.snr >= req ? 1 : 0; }
-          info[idx] = L.ok ? { hops: L.hops, el: L.el, muf: L.muf, gt: L.gt, snr: L.snr, sig: L.sig, pOpen: L.pOpen, rel: L.rel[S.mode] } : { closed: true };
+          else if (L.ok && L.mode === 'Es' && L.pOpen >= 0.02) { sig[idx] = L.sig; ok[idx] = L.snr >= req ? 2 : 0; }
+          info[idx] = L.ok ? { mode: L.mode, hops: L.hops, el: L.el, muf: L.muf, needFoEs: L.needFoEs, esChance: L.esChance, los: L.los, gt: L.gt, snr: L.snr, sig: L.sig, pOpen: L.pOpen, rel: L.rel[S.mode] } : { closed: true };
         }
       }
     }
@@ -812,12 +822,13 @@
         ? `<div>Change from setup A, where ${esc(D.MODES[S.mode].label)} works in both</div><div class="bar" style="background:${HS.signalmap.DIFF_CSS}"></div><div class="ticks"><span>10 dB weaker</span><span>same</span><span>10 dB stronger</span></div>
            <div class="sw"><span>Full blue or red: reachable with only one of the two setups</span></div>`
         : `<div class="bar" style="background:${HS.signalmap.RAMP_CSS}"></div><div class="ticks"><span>S1</span><span>S5</span><span>S9</span><span>S9+20</span></div>
-           <div class="sw"><span><i style="background:${HS.signalmap.WEAK};outline:1px solid rgba(255,255,255,0.25)"></i>Heard, too weak for ${esc(D.MODES[S.mode].label)}</span>${vu ? '' : '<span>Empty: band skips or is closed</span>'}</div>`)
+           <div class="sw"><span><i style="background:${HS.signalmap.WEAK};outline:1px solid rgba(255,255,255,0.25)"></i>Heard, too weak for ${esc(D.MODES[S.mode].label)}</span>${vu ? '' : '<span>Empty: band skips or is closed</span>'}</div>`
+           + (!vu && D.BANDS[S.band].f >= 21 ? `<div class="sw"><span><i style="background:rgba(239,166,60,0.4)"></i>Faded: only during a sporadic-E opening (hover for the chance)</span></div>` : ''))
         + `<div class="sw"><span><span class="pl"></span>Your pattern at ${el}°</span>${last.A ? '<span><span class="pl a"></span>Setup A</span>' : ''}</div>`;
     }
     const fmtDb = v => (v >= 0 ? '+' : '−') + Math.abs(v).toFixed(1);
     sigmap.update({
-      center: S.home.loc, maxKm: S.sig.range[grp()], vu, homeColor: colorOf(S.home),
+      center: S.home.loc, maxKm: S.sig.range[grp()], vu, meterVu: vu || D.BANDS[S.band].f > 30, homeColor: colorOf(S.home),
       cells: G && !G.loading ? G : null, diff,
       pattern: { pat: hc.ana.pat, patA: last.A ? last.A.chain.ana.pat : null, el },
       stations: groupRemotes().map(r => ({ loc: r.loc || locOf(r), name: r.name, color: colorOf(r) })),
@@ -831,9 +842,12 @@
         }
         if (!c) return h;
         if (c.closed) return h + 'Too close for a sky-wave hop';
+        const m6 = D.BANDS[S.band].f > 30;
+        if (c.mode === 'Es') return h + `Sporadic-E, ${c.hops} hop${c.hops > 1 ? 's' : ''} · takeoff ${Math.round(c.el)}° · needs foEs ≥ ${c.needFoEs.toFixed(1)} MHz<br>${Math.round(100 * c.esChance)}% chance of an opening this hour<br>While open: ${P.sMeter(c.sig, m6)} · SNR ${fmtDb(c.snr)} dB · your antenna ${fmtDb(c.gt)} dBi`;
+        if (c.mode === 'LOS') return h + `Local path (${c.los ? 'line of sight' : 'diffraction'})<br>Your antenna ${fmtDb(c.gt)} dBi that way<br>${P.sMeter(c.sig, m6)} · SNR ${fmtDb(c.snr)} dB<br>${D.MODES[S.mode].label}: ${Math.round(c.rel * 100)}% chance`;
         if (c.vu) return h + `${c.los ? 'Line of sight' : 'Beyond line of sight'}<br>Your antenna ${fmtDb(c.gt)} dBi that way<br>${P.sMeter(c.sig, true)} · SNR ${fmtDb(c.snr)} dB<br>${D.MODES[S.mode].label}: ${Math.round(c.rel * 100)}% chance`;
         if (c.pOpen < 0.5) return h + `${c.hops} hop${c.hops > 1 ? 's' : ''} at ${Math.round(c.el)}°, but the band skips here (MUF ${c.muf.toFixed(1)} MHz)`;
-        return h + `${c.hops} hop${c.hops > 1 ? 's' : ''} · takeoff ${Math.round(c.el)}° · MUF ${c.muf.toFixed(1)} MHz<br>Your antenna ${fmtDb(c.gt)} dBi at that angle<br>${P.sMeter(c.sig)} · SNR ${fmtDb(c.snr)} dB<br>${D.MODES[S.mode].label}: ${Math.round(c.rel * 100)}% chance`;
+        return h + `${c.hops} hop${c.hops > 1 ? 's' : ''} · takeoff ${Math.round(c.el)}° · MUF ${c.muf.toFixed(1)} MHz<br>Your antenna ${fmtDb(c.gt)} dBi at that angle<br>${P.sMeter(c.sig, m6)} · SNR ${fmtDb(c.snr)} dB<br>${D.MODES[S.mode].label}: ${Math.round(c.rel * 100)}% chance`;
       }
     });
   }

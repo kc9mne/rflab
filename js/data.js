@@ -13,9 +13,10 @@
     '15m':  { id: '15m',  label: '15 m',  f: 21.225, group: 'hf' },
     '12m':  { id: '12m',  label: '12 m',  f: 24.94,  group: 'hf' },
     '10m':  { id: '10m',  label: '10 m',  f: 28.4,   group: 'hf' },
+    '6m':   { id: '6m',   label: '6 m',   f: 50.125, group: 'hf' },
     '2m':   { id: '2m',   label: '2 m',   f: 146,    group: 'vu' },
     '70cm': { id: '70cm', label: '70 cm', f: 440,    group: 'vu' }
-    // next: '80m', '6m' (needs sporadic-E), '33cm' (Meshtastic 915 MHz)
+    // next: '80m', '33cm' (Meshtastic 915 MHz)
   };
 
   const GROUNDS = {
@@ -64,7 +65,7 @@
     ic7300:  { name: 'Icom IC-7300',      power: { '40m': 100, '20m': 100 }, atu: 3, nf: 15 },
     ts2000:  { name: 'Kenwood TS-2000',   power: { '40m': 100, '20m': 100, '2m': 100, '70cm': 50 }, atu: 3, nf: 15 },
     flex8400:{ name: 'FlexRadio FLEX-8400', power: { '40m': 100, '20m': 100 }, atu: 3, nf: 12, note: 'ATU is an option on this model' },
-    g90:     { name: 'Xiegu G90',         power: { '40m': 20, '20m': 20 }, atu: 5, nf: 17 },
+    g90:     { name: 'Xiegu G90',         power: { '40m': 20, '20m': 20 }, atu: 5, nf: 17, noSixMeters: true },
     ic9700:  { name: 'Icom IC-9700',      power: { '2m': 100, '70cm': 75 }, atu: 0, nf: 6 },
     ic2730a: { name: 'Icom IC-2730A',     power: { '2m': 50, '70cm': 50 }, atu: 0, nf: 8 },
     uv5r:    { name: 'Baofeng UV-5R',     power: { '2m': 4, '70cm': 4 }, atu: 0, nf: 10 },
@@ -76,6 +77,7 @@
   // every HF rig here covers 40 m through 10 m at the power listed for 20 m
   Object.values(RADIOS).forEach(r => {
     if (r.power['20m']) ['30m', '17m', '15m', '12m', '10m'].forEach(b => { r.power[b] = r.power['20m']; });
+    if (r.power['20m'] && !r.noSixMeters) r.power['6m'] = r.power['20m'];
   });
 
   // ITU-R P.372 man-made noise: Fa = c - d*log10(fMHz)

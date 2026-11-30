@@ -1,6 +1,6 @@
 # RFLab
 
-Build ham radio stations, see their antenna patterns in 3D, and predict coverage between them on 40, 30, 20, 17, 15, 12 and 10 m, 2 m and 70 cm. Runs in the browser with no install and no build step.
+Build ham radio stations, see their antenna patterns in 3D, and predict coverage between them on 40, 30, 20, 17, 15, 12, 10 and 6 m, 2 m and 70 cm. Runs in the browser with no install and no build step.
 
 ## Run it
 
@@ -25,6 +25,7 @@ Everything it needs (Three.js, coastlines and US state borders included) ships i
 - **Feedline and matching** (`js/data.js`, `js/prop.js`): datasheet-fit coax loss for RG, LMR and Heliax lines plus 450 Ω window line, extra loss from SWR, balun/unun loss, built-in or external tuner.
 - **Real terrain** (`js/terrain.js`): ground elevation from the free Terrarium tiles on AWS Open Data (Tilezen/Mapzen, built from SRTM, USGS NED, GMTED and others; about 235 m per sample at zoom 9). Tiles load in the browser as needed and are cached; no API key. If they can't load, the app falls back to a smooth earth. A folder `terrain/{z}/{x}/{y}.png` next to the page is used as a local fallback.
 - **VHF/UHF line of sight** (`js/prop.js`): with terrain, the ITU-R P.526 delta-Bullington method (diffraction over the real profile plus the smooth-earth term for ground reflection and curvature). Without it, a smooth earth with a 4/3 effective radius. Two-ray (plane-earth) loss inside the radio horizon, ITU-R P.526 spherical-earth diffraction beyond it, a rough troposcatter floor for long paths, a terrain-roughness setting, local clutter from each station's surroundings (trees, buildings) against antenna height, each station's ground elevation, and polarization mismatch from the solved patterns.
+- **Sporadic-E** (15 m through 6 m): patches ~105 km up with a chance of opening that follows the season (May-Aug peak, small Dec-Jan season), local time (late morning and early evening) and latitude; a hop needs foEs ≥ f / sec(φ), so short skip needs intense patches. Cards and the map show the chance of an opening and the signal while open; on 6 m the 24-hour chart plots the chance of a contact. 6 m also gets local line-of-sight paths (free-space antenna patterns with the 2 m ground model) and F2 near solar maximum.
 - **HF propagation** (`js/prop.js`): simplified sky-wave model with F2 hops, a MUF that follows the sun at each reflection point and the solar activity setting, D-layer absorption, ITU-R P.372 man-made noise at each end, and reliability from day-to-day MUF and fading spread.
 
 ## Tests
@@ -37,8 +38,9 @@ node tests/vhf.test.js     # VHF/UHF antenna types on 2 m and 70 cm
 node tests/los.test.js     # line-of-sight path loss and example VHF stations
 node tests/kj6er.test.js   # PERformer vs. the designer's published 4NEC2 results, coil-loaded variants
 node tests/loads.test.js   # coils, capacitors and traps against theory
+node tests/es.test.js      # 6 m sporadic-E chances by month, hour and distance; local 6 m
 ```
 
 ## Next up
 
-80 m, 6 m with sporadic-E, 33 cm (Meshtastic), the rest of the KJ6ER family, higher-resolution terrain for short paths, repeater desense and linking, ground wave for short paths, VOACAP-grade propagation, shareable setup links.
+80 m, 33 cm (Meshtastic), the rest of the KJ6ER family, higher-resolution terrain for short paths, repeater desense and linking, ground wave for short paths, VOACAP-grade propagation, shareable setup links.

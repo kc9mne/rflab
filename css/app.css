@@ -17,7 +17,7 @@
   --fair: #9a6400; --fair-soft: #f8ecd2;
   --poor: #b3362a; --poor-soft: #f8dfdc;
   --rpt: #4f5f70;
-  --s1: #257de0; --s2: #f47230; --s3: #00b894; --s4: #f2a600; --s5: #ee7fac; --s6: #6a4ce2;
+  --s1: #257de0; --s2: #f47230; --s3: #00b894; --s4: #f2a600; --s5: #ee7fac; --s6: #008a17; --s7: #6a4ce2; --s8: #ec4647;
   --font-display: "Chakra Petch", "Bahnschrift", "Segoe UI", system-ui, sans-serif;
   --font-body: "IBM Plex Sans", "Segoe UI", system-ui, -apple-system, sans-serif;
   --font-mono: "IBM Plex Mono", ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace;
@@ -31,7 +31,7 @@
     --scope: #070d13; --scope-ink: #c9d6e2;
     --good: #48bd78; --good-soft: #15301f; --fair: #e3a945; --fair-soft: #33270f; --poor: #ee7466; --poor-soft: #3a1a17;
     --rpt: #c9d6e2;
-    --s1: #338ced; --s2: #e76624; --s3: #00a888; --s4: #d28e05; --s5: #e24d8b; --s6: #9887ef;
+    --s1: #338ced; --s2: #e76624; --s3: #00a888; --s4: #d28e05; --s5: #e24d8b; --s6: #0aac23; --s7: #9887ef; --s8: #eb6263;
     color-scheme: dark;
   }
 }
@@ -40,7 +40,7 @@
   --line: #26313c; --accent: #f0a23a; --accent-soft: #3a2a14; --accent-ink: #1a1206;
   --scope: #070d13; --scope-ink: #c9d6e2;
   --good: #48bd78; --good-soft: #15301f; --fair: #e3a945; --fair-soft: #33270f; --poor: #ee7466; --poor-soft: #3a1a17;
-  --s1: #338ced; --s2: #e76624; --s3: #00a888; --s4: #d28e05; --s5: #e24d8b; --s6: #9887ef;
+  --s1: #338ced; --s2: #e76624; --s3: #00a888; --s4: #d28e05; --s5: #e24d8b; --s6: #0aac23; --s7: #9887ef; --s8: #eb6263;
   color-scheme: dark;
 }
 

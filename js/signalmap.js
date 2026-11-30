@@ -90,7 +90,8 @@
             fill = diverge(d);
           } else {
             const v = C.sig[idx]; if (!isFinite(v)) continue;
-            fill = C.ok[idx] ? ramp(v, data.vu) : WEAK;
+            const mv = data.meterVu ?? data.vu;
+            fill = C.ok[idx] === 2 ? ramp(v, mv).replace('rgb(', 'rgba(').replace(')', ',0.42)') : C.ok[idx] ? ramp(v, mv) : WEAK;
           }
           const a0 = i * da - da / 2 - Math.PI / 2, a1 = a0 + da;
           const r0 = k / C.steps * R, r1 = (k + 1) / C.steps * R + 0.8;

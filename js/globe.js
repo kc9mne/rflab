@@ -89,7 +89,7 @@
         mark(L.st.loc, L.color);
         label(xyz(L.st.loc.lat, L.st.loc.lon, 1.01), `<b>${L.st.name}</b> ${L.text}`, L.color);
         if (!L.link.ok) return;
-        if (L.link.vu) {
+        if (L.link.vu || !L.link.hops) {
           // line of sight: a ground-level path (through the repeater when one is in use)
           const pts = [], legs = L.via ? [[d.home.loc, L.via], [L.via, L.st.loc]] : [[d.home.loc, L.st.loc]];
           legs.forEach(([a, b], li) => { for (let k = li ? 1 : 0; k <= 60; k++) { const p = HS.prop.gcPoint(a, b, k / 60); pts.push(xyz(p.lat, p.lon, 1.0012)); } });
